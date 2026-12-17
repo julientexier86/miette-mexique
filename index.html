@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8"><meta name="miette-build" content="90"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#201a32"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Miette">
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.png"><link rel="apple-touch-icon" href="./icon.png">
+<title>La poursuite de Miette</title>
+<link rel="stylesheet" href="./style.css?v=90"></head>
+<body><main id="app">
+<canvas id="scene" width="960" height="540" aria-label="Les toits de Valladolid"></canvas>
+<div id="vignette" aria-hidden="true"></div>
+<header id="top">
+<div id="runinfo" hidden><div class="brand"><strong id="placeName">VALLADOLID</strong> <span> / </span> <b id="leg">01</b></div><div class="meter" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress"></i></div><div id="templeGuide" hidden><span id="templeObjective"></span><button id="templeBook" type="button" aria-label="Ouvrir le carnet de Chichén Itzá">Carnet</button></div><div class="roof-hud"><div id="roofLives" role="status" hidden><span aria-hidden="true">♥</span> <b id="roofLifeCount">10 / 10 vies</b></div><div id="roofRings" hidden><span aria-hidden="true">◎</span> <b id="roofRingCount">0 / 8 anneaux</b></div></div>
+<div id="readouts"><div id="mission" hidden aria-live="polite"></div><aside id="secretToast" role="status" aria-live="polite" hidden></aside><aside id="storyCue" hidden role="status" aria-live="polite" aria-atomic="true"><i id="storySeal" aria-hidden="true"></i><div><strong id="storySpeaker"></strong><p id="storyLine"></p></div></aside></div>
+</div>
+<div class="tools"><button id="quality" class="icon quality" type="button" aria-label="Qualité graphique">Auto · HD</button><button id="mute" class="icon" aria-label="Activer le son" title="Activer les ambiances sonores" aria-pressed="false">♪</button><button id="full" class="icon" aria-label="Plein écran" title="Plein écran" aria-pressed="false">⛶</button><button id="camera" class="icon" aria-label="Recentrer la caméra" title="Recentrer la caméra" hidden>◎</button><button id="pause" class="icon" aria-label="Pause" title="Pause" hidden><span class="bars" aria-hidden="true"></span></button></div>
+</header>
+<canvas id="chichenMap" width="154" height="112" role="img" aria-label="Plan de Chichén Itzá. Le cercle doré indique ta prochaine étape et le point blanc ta position." hidden></canvas>
+<div id="stamps" hidden>◇ <b id="stampcount">0 / 500 000 pts</b></div>
+<aside id="cinemaCue" hidden role="status" aria-live="polite" aria-atomic="true"><strong id="cinemaSpeaker"></strong><p id="cinemaLine"></p></aside>
+<section id="prologue" hidden aria-label="Cinématique d’introduction">
+ <div class="prologue-quote" role="status" aria-live="polite" aria-atomic="true"><strong id="prologueSpeaker"></strong><p id="prologueLine"></p></div>
+ <p id="prologueVoiceStatus" class="prologue-note" hidden role="status"></p>
+ <div class="prologue-actions"><span class="prologue-meter" aria-hidden="true"><i id="prologueProgress"></i></span><button id="prologueVoice" class="prologue-tool" type="button" aria-pressed="true" aria-label="Voix du prologue">Voix</button><button id="prologuePause" class="prologue-tool" type="button">Pause</button><button id="prologueSkip" class="primary" type="button">Passer l’intro</button></div>
+</section>
+<div id="touch" hidden aria-label="Commandes de jeu">
+ <div id="analog" class="pad" hidden><div id="stick" role="group" aria-label="Joystick de déplacement"><i class="stick-knob"></i></div></div>
+ <div id="auto" class="pad"><button data-key="brake"><b class="bars" aria-hidden="true"></b><span>FREINER</span></button></div>
+ <div id="manual" class="pad" hidden><button data-key="left" aria-label="Aller à gauche"><b>‹</b></button><button data-key="right" aria-label="Aller à droite"><b>›</b></button></div>
+ <div class="pad action-pad"><button id="act" data-key="act" hidden><b>B</b><span id="actLabel">AGIR</span></button><button data-key="jump"><b class="jump-arrow">↑</b><b class="jump-a">A</b><span id="jumpLabel">SAUTER</span></button></div>
+</div>
+<section id="menu" class="overlay home" aria-label="Choisir le personnage">
+<div class="intro"><p class="eyebrow">MEXIQUE 2027 · CARNET DE VOYAGE</p><h1>La poursuite<br>de <em>Miette</em></h1>
+<p class="intro-note">Six étapes à travers le Yucatán, sur les traces de la pie mécanique.</p>
+<div class="depart"><button id="continueAdventure" class="continue-adventure" type="button"><strong id="continueHeading">Continuer l’aventure</strong><small id="continueLevel">Les Toits de Valladolid</small></button>
+<button id="chapterJournalEntry" type="button"><svg aria-hidden="true" viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7l9-4 10 4 9-4v22l-9 4-10-4-9 4zM11 3v22m10-18v22"/></svg><span>Carte du Mexique<small>Carnet des explorateurs</small></span></button></div>
+<div class="picks"><button data-hero="0"><img src="camille-visage.webp" alt=""><span><small>JOUER</small>Camille</span></button><button data-hero="1"><img src="clara-visage.webp" alt=""><span><small>JOUER</small>Clara</span></button></div>
+<div class="home-actions"><button id="prologueReplay" class="text-btn" type="button">Voir le prologue</button><button id="mode" class="text-btn" aria-pressed="false">Course automatique · changer</button></div>
+<details class="old-route"><summary>Raccourcis du parcours</summary><nav class="chapter-route" aria-label="Progression du chapitre 1">
+  <div class="chapter-route-heading"><span>LE PARCOURS</span><span id="campaignProgress">0 / 3 étapes terminées</span></div>
+  <div class="chapter-route-steps">
+    <div class="chapter-stop is-origin"><span aria-hidden="true">01</span><span><strong>Valladolid</strong><small id="roofStatus">POINT DE DÉPART</small></span></div>
+    <button id="zaciEntry" class="chapter-stop" type="button" disabled data-locked="true"><span aria-hidden="true">02</span><span><strong>Cénote Zací</strong><small id="zaciStatus">VERROUILLÉ</small></span></button>
+    <button id="chichenEntry" class="chapter-stop" type="button" disabled data-locked="true"><span aria-hidden="true">03</span><span><strong>Chichén Itzá</strong><small id="chichenStatus">VERROUILLÉ</small></span></button>
+  </div>
+  <button id="cobaEntry" class="chapter-stop chapter-next" type="button" disabled data-locked="true"><span aria-hidden="true">◇</span><span><strong>Cobá</strong><small id="cobaStatus">VERROUILLÉ</small></span><span class="chapter-next-note">Chapitre 2</span></button>
+  <button id="tulumEntry" class="chapter-stop chapter-next" type="button" disabled data-locked="true"><span aria-hidden="true">◇</span><span><strong>Tulum</strong><small id="tulumStatus">TERMINER COBÁ</small></span><span class="chapter-next-note">Chapitre 3</span></button>
+  <button id="bacalarEntry" class="chapter-stop chapter-next" type="button" disabled data-locked="true"><span aria-hidden="true">◇</span><span><strong>Bacalar</strong><small id="bacalarStatus">TERMINER TULUM</small></span><span class="chapter-next-note">Chapitre 4</span></button>
+</nav></details>
+<p id="campaignNotice" role="status" hidden></p>
+</div>
+<div class="home-caption"><i></i> VALLADOLID <span>YUCATÁN, MEXIQUE</span></div>
+</section>
+<section id="cobaHome" class="overlay coba-cover" aria-labelledby="cobaTitle" hidden>
+ <div class="coba-cover-mat" aria-hidden="true"></div>
+ <div class="coba-cover-copy">
+  <button id="cobaBack" class="coba-return" type="button"><span aria-hidden="true">‹</span> Retour au chapitre 1</button>
+  <p class="coba-kicker"><span aria-hidden="true"></span> LA POURSUITE DE MIETTE <b>CHAPITRE II</b></p>
+  <h1 id="cobaTitle" tabindex="-1">Cobá <span>La carte impossible</span></h1>
+  <p class="coba-hook">À Cobá, une carte du Collectionneur réécrit les chemins de la jungle. Choisis ta piste à vélo et retrouve deux repères. Si tu retombes sur la même pierre, observe Miette. Elle a peut-être vu un passage que la carte ne montre pas.</p>
+  <div class="picks coba-picks" role="group" aria-label="Choisir le personnage à Cobá">
+   <button id="cobaCamille" type="button"><img src="camille-visage.webp" alt=""><span><small>PARTIR AVEC</small>Camille</span></button>
+   <button id="cobaClara" type="button"><img src="clara-visage.webp" alt=""><span><small>PARTIR AVEC</small>Clara</span></button>
+  </div>
+  <p class="coba-controls"><span>Joystick</span> Rouler <kbd>A</kbd> Sauter <kbd>B</kbd> Observer</p>
+  <p class="coba-keyboard">Clavier · flèches, espace et E</p>
+ </div>
+ <div class="coba-art-credit" aria-hidden="true"><i></i><span>NOHOCH MUL <small>AU-DELÀ DE LA CANOPÉE</small></span></div>
+</section>
+<section id="chapterJournal" class="overlay chapter-journal" aria-labelledby="journalTitle" hidden>
+ <div class="journal-content">
+  <div class="atlas-bar"><button id="journalBack" class="text-btn" type="button">‹ Accueil</button>
+  <button id="logbook" type="button">Bilan <span id="mapCount"></span> ↓</button><button id="audioCheck" class="text-btn" type="button" aria-label="Tester le son">♫ <span>Tester le </span>son</button>
+  <a hidden id="exitTrial" href="./" aria-label="Quitter l’essai">Quitter<span> l’essai</span></a>
+  </div>
+  <p hidden id="audioReport" role="status" aria-live="polite"></p>
+  <div class="atlas">
+  <nav class="journal-navigation" aria-label="Carte du Mexique · Péninsule du Yucatán">
+   <svg viewBox="0 0 320 264" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+     <pattern id="waves" width="32" height="19" patternUnits="userSpaceOnUse"><path d="M0 6q8-5 16 0t16 0" fill="none" stroke="#90eedb" opacity=".17"/></pattern>
+     <pattern id="grove" width="38" height="28" patternUnits="userSpaceOnUse"><path d="M3 9l4-6 4 6m5 13 3-5 3 5m5-12 2-4 3 4" stroke="#416e51" opacity=".33" fill="none" stroke-width="2"/></pattern>
+     <linearGradient id="forest" x2=".6" y2="1"><stop stop-color="#f8d993"/><stop offset=".55" stop-color="#b5ca83"/><stop offset="1" stop-color="#659c70"/></linearGradient>
+     <path id="coast" d="M-5 134Q19 131 25 99T56 60L113 47 141 49 151 44 179 51 203 44 211 54 237 55 252 63 244 79 238 78 231 102 217 124 201 161 187 179 193 186 172 193 182 198 174 214 159 210 166 232 145 241 140 229 125 239 122 267H-5Z"/>
+    </defs>
+    <path fill="url(#waves)" d="M0 0h320v264H0z"/>
+    <use href="#coast" stroke="#60d9c0" stroke-width="14" opacity=".4"/>
+    <use href="#coast" stroke="#fbe8ab" stroke-width="4" fill="url(#forest)"/>
+    <use href="#coast" fill="url(#grove)"/>
+    <path d="M182 43l25-9 11 1-19 6zm58 82 10-12-5 20-10 5z" fill="#eed79d"/>
+    <path d="M108 74Q117 91 145 129L196 172Q145 185 114 225Q213 208 232 95L204 32" fill="none" stroke="#853a2a" stroke-dasharray="4 4" stroke-width="2.6"/>
+    <g transform="translate(277 213)" stroke="#ffdfa2" fill="none"><circle r="16"/><path d="M0-23 5-5 21 0 5 5 0 23-5 5-21 0-5-5Z"/><path d="M0-23V0L-5-5Z M0 23V0L5 5Z" fill="#ffdfa2"/><text y="-27" stroke="none" fill="#ffdfa2" text-anchor="middle" font-size="11">N</text></g>
+    <text x="16" y="24" fill="#ffedc1" font-size="13" letter-spacing="3">MEXIQUE</text>
+    <text x="13" y="157" fill="#284c3b" font-size="12" font-family="Georgia" letter-spacing="2">YUCATÁN</text>
+   </svg>
+   <button type="button" data-journal-chapter style="--x:33.75%;--y:28.03%"><b>1</b><span>Yucatán</span></button>
+   <button type="button" data-journal-chapter style="--x:45.312%;--y:48.86%"><b>2</b><span>Cobá</span></button>
+   <button type="button" data-journal-chapter style="--x:61.250%;--y:65.152%"><b>3</b><span>Tulum</span></button>
+   <button type="button" data-journal-chapter style="--x:35.625%;--y:85.227%"><b>4</b><span>Bacalar</span></button>
+   <button type="button" data-journal-chapter style="--x:72.500%;--y:36%"><b>5</b><span>Puerto Morelos</span></button>
+   <button type="button" data-journal-chapter style="--x:63.750%;--y:12%"><b>6</b><span>Holbox</span></button>
+</nav>
+
+  <div class="stops"><p id="journalChapterNumber" class="eyebrow"></p>
+  <h1 id="journalTitle" tabindex="-1"></h1>
+
+  <ol class="journal-levels">
+   <li><button type="button" data-journal-level><span><strong></strong><small class="journal-detail"></small><small class="journal-achievement"></small></span><small class="journal-status"></small></button></li>
+   <li><button type="button" data-journal-level><span><strong></strong><small class="journal-detail"></small><small class="journal-achievement"></small></span><small class="journal-status"></small></button></li>
+   <li><button type="button" data-journal-level><span><strong></strong><small class="journal-detail"></small><small class="journal-achievement"></small></span><small class="journal-status"></small></button></li>
+  </ol>
+  <div class="scenes"><button id="journalEpilogue" class="text-btn" type="button" hidden>Jouer l’épilogue</button><div class="replays"><button id="arrivalReplay" hidden></button><button id="arrivalExtra" hidden></button></div></div>
+  </div></div>
+  <div class="log-pages" tabindex="-1">
+  <div class="journal-overview" aria-label="Progression globale"><div class="journal-overview-head"><strong>Mon carnet de voyage</strong><span id="journalTotal">0 / 18 niveaux</span></div><div class="journal-meter"><i id="journalProgress"></i></div><div class="journal-stats"><span><b id="journalGold">0 / 18</b> médailles d’or</span><span><b id="journalSecrets">0 / 42</b> découvertes</span><span><b id="journalCards">0 / 6</b> cartes</span></div></div>
+  <button type="button" class="text-btn" id="backMap">↑ Revenir à la carte</button>
+  <p id="journalPitch"></p>
+  <ol id="objectives"></ol>
+  <details id="journalDiscoveries" class="journal-collection"><summary>Découvertes du chapitre <span id="journalDiscoveryCount"></span></summary><p id="journalSeal"></p><ul id="journalDiscoveryList"></ul></details>
+  <details class="journal-collection journal-postcards"><summary>Album des cartes postales <span id="journalCardCount"></span></summary><div id="journalCardAlbum"></div></details>
+  <div class="journal-backup"><p id="offlineReport" role="status">Préparation du jeu hors ligne…</p><button hidden id="offlineRetry" class="text-btn" type="button">Réessayer le téléchargement</button><button id="exportAdventure" class="text-btn" type="button">Exporter ma sauvegarde</button><button id="importAdventure" class="text-btn" type="button">Restaurer une sauvegarde</button><input id="adventureFile" type="file" accept=".json,application/json" hidden><p id="backupStatus" role="status" hidden></p></div>
+ </div></div>
+</section>
+<section id="modal" class="overlay dialog" hidden><div class="card">
+<p id="panelLabel" class="eyebrow"></p><h2 id="panelTitle"></h2><p id="panelText"></p>
+<div class="card-actions"><button id="primary" class="primary"></button><button id="secondary" class="text-btn"></button><button id="roofChoiceBack" class="text-btn" type="button" hidden>Annuler</button><button id="templeFinal" type="button" class="text-btn" hidden>Aller à la finale</button><button id="cobaNext" type="button" class="text-btn" hidden>Continuer vers Cobá · chapitre 2</button><button id="tulumNext" type="button" class="text-btn" hidden>Partir pour Tulum</button><button id="bacalarNext" type="button" class="text-btn" hidden>Partir pour Bacalar</button><button id="bacalarContinue" type="button" class="text-btn" hidden>Continuer vers les Chenaux</button><button id="chapterFinaleNext" type="button" class="text-btn" hidden></button><button id="reefNext" type="button" class="text-btn" hidden>Continuer vers Puerto Morelos</button></div>
+</div></section>
+<p id="saveNotice" role="status" hidden>La sauvegarde est indisponible. Ta progression est conservée pendant cette session.</p>
+<div id="rotate" hidden>Passe en paysage pour voir plus loin.</div>
+<section id="arrival" hidden role="dialog" aria-modal="true" aria-label="Scène du chapitre"><canvas width="960" height="540" aria-hidden="true"></canvas><div class="arrival-caption"><strong></strong><span></span></div><button type="button">Passer ›</button></section></main><script src="./arrival.js?v=90" defer></script><script src="./soundscape.js?v=90" defer></script><script src="./game.js?v=90" defer></script><script src="./ines.js?v=90" defer></script><script src="./zaci.js?v=90" defer></script><script src="./chichen.js?v=90" defer></script><script src="./chapter-finales.js?v=90" defer></script><script src="./coba.js?v=90" defer></script><script src="./tulum.js?v=90" defer></script><script src="./bacalar.js?v=90" defer></script><script src="./bacalar-trail.js?v=90" defer></script><script src="./reef.js?v=90" defer></script><script src="./puerto-finale.js?v=90" defer></script><script src="./holbox.js?v=90" defer></script><script src="./epilogue.js?v=90" defer></script><script src="./prologue.js?v=90" defer></script><script src="./journal.js?v=90" defer></script></body></html>
