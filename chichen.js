@@ -530,7 +530,7 @@ window.chichen=(()=>{
   if(part===0){playTone(110,.85,'triangle',.064);playTone(294,.53,'sine',.10,1.19);playTone(440,.62,'triangle',.068,1.86)}
   if(part===1){[262,392,523,659,784,1047].forEach((v,i)=>playTone(v,.67,'sine',.075,i*.16))}
   if(part===2){playTone(392,.58,'sine',.060);playTone(523,.85,'sine',.060,.24)}
-  if(part===4){$('#primary').textContent='Continuer à explorer';const next=$('#cobaNext');if(next&&campaignOpen(3)){next.hidden=false;next.onclick=()=>{s.film=null;window.coba.intro(true)}};playTone(659,.7,'sine',.065);playTone(1047,.82,'sine',.052,.18)}
+  if(part===4){$('#primary').textContent='Continuer à explorer';const next=$('#cobaNext');if(next&&campaignOpen(3)){next.hidden=false;next.onclick=()=>{s.film=null;window.coba.intro(true)};window.mietteArrival?.reward(1,next)};playTone(659,.7,'sine',.065);playTone(1047,.82,'sine',.052,.18)}
  }
  function finaleTick(){
   if(!s.shot||s.t<s.shot.at)return;

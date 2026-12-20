@@ -250,7 +250,7 @@ window.coba=(()=>{
   const dialog=document.createElement('dialog'),frame=document.createElement('iframe');
   dialog.id='raceDialog';
   frame.title='La Déchirure de Cobá';
-  frame.src='./descente.html?v=96#'+[+campaign,hero,+sound].join(',');
+  frame.src='./descente.html?v=97#'+[+campaign,hero,+sound].join(',');
   dialog.append(frame);document.body.append(dialog);
   window.mietteAudio?.setScene(-1);
   dialog.onclose=()=>{

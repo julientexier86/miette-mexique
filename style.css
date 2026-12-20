@@ -531,3 +531,14 @@ h2{font-size:clamp(30px,5vw,56px);color:var(--sun)}
 #reefFree{background:linear-gradient(100deg,#052942fa,#085177ab),url(puerto-recif.webp) center 65%/cover;border-color:#ffc875;text-decoration:none}
 #islandFree{background:linear-gradient(100deg,#221942fa,#073f68ab),url(holbox-phare.webp) center 45%/cover;border-color:#ffcda0;text-decoration:none}
 #islandFree span,#reefFree span,#lagoonFree span{color:#abffe6;font-size:13px}
+
+.flightAlbum{padding:14px 12px 10px;margin-bottom:14px;border:1px solid #eac98875;border-radius:12px;background:linear-gradient(115deg,#182339,#193948)}
+.flightAlbum h3{display:flex;justify-content:space-between;margin:0;color:#ffdd9e;font:700 19px Georgia,serif}
+#featherCount{font:700 14px system-ui}
+#feathers{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:12px 0 7px}
+#feathers button{display:grid;justify-items:center;align-content:center;border:1px solid #f1d29e80;border-radius:9px;color:#ffefcf;background:#0a1c30a6;min-width:0;padding:4px 1px 7px;font:700 12px system-ui;line-height:1.2}
+#feathers button:disabled{opacity:.52;filter:grayscale(1)}
+#feathers canvas{width:63px;height:auto;max-width:100%}
+#feathers button:enabled:active{background:#356779}
+#featherHint{margin:0;color:#d9ebec;font-size:13px}
+@media(max-width:670px){#feathers{grid-template-columns:repeat(3,1fr)}}

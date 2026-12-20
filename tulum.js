@@ -81,7 +81,7 @@ window.tulum = (() => {
   const shell=document.createElement('dialog'),frame=document.createElement('iframe');
   shell.id='raceDialog';
   frame.title='La vague de Miette';
-  frame.src='./surf.html?v=96#'+[+hero,+sound,+(mode==='chapters')].join(',');
+  frame.src='./surf.html?v=97#'+[+hero,+sound,+(mode==='chapters')].join(',');
   shell.append(frame);document.body.append(shell);
   window.mietteAudio?.setScene(-1);
   shell.onclose=()=>{shell.remove();window.mietteAudio?.setScene(11)};

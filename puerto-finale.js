@@ -112,6 +112,7 @@ window.puertoFinale = (() => {
     'Camille et Clara emportent les trois originaux. Au-dehors, le rose de Valladolid et le vert de Cobá retrouvent leur éclat sur les cartes. Inès retourne la dernière et reconnaît, dans la marge, un dessin de Miette et une île au large.',
     window.holbox?.unlocked(1) && window.mietteChapters ? 'Partir pour Holbox' : 'Retour au chapitre',
     window.holbox?.unlocked(1) && window.mietteChapters ? ()=>window.mietteChapters.open(6) : back,'Rejouer la vente',start);
+   if(window.holbox?.unlocked(1)&&window.mietteChapters)window.mietteArrival?.reward(5,$('#primary'));
   }
   [392,494,659,784].forEach((note,i)=>playTone(note,.3,'triangle',.075,.1*i));
   hud();

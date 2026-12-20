@@ -154,6 +154,7 @@ window.holbox = (() => {
    stage===3?(window.mietteEpilogue?'Jouer l’épilogue':'Retour au carnet'):['Entrer dans la mangrove','Monter à la tour'][stage-1],
    stage===3?(window.mietteEpilogue?.open||back):()=>open(stage+1,true),
    stage===3?'Rejouer le Feu des couleurs':'Retour au chapitre',stage===3?start:back);
+  if(stage===3&&window.mietteEpilogue)window.mietteArrival?.reward(6,$('#primary'));
   [392,494,659,784].forEach((note,i)=>playTone(note,.33,'triangle',.072,.11*i));
   hud();
  }

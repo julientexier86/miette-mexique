@@ -2079,7 +2079,7 @@ function openParkour(){
  const shell=document.createElement('dialog'),frame=document.createElement('iframe');
  shell.id='raceDialog';
  frame.title='Valladolid · Le vol des clochers';
- frame.src='./parkour.html?v=96#'+[+hero,+sound,mode].join(',');
+ frame.src='./parkour.html?v=97#'+[+hero,+sound,mode].join(',');
  shell.append(frame);document.body.append(shell);
  window.mietteAudio?.setScene(-1);
  shell.onclose=()=>{

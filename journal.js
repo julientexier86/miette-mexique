@@ -86,7 +86,9 @@ window.mietteChapters = (() => {
   if(record.metric==='margin')return ' · '+record.best.toFixed(1)+' s de marge';
   const seconds=Math.floor(record.best);return ' · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  }
+ function feathers(){return chapters.map(chapter=>Boolean(chapter.levels[2][4]()))}
  function updateOverview(number){
+  window.mietteArrival?.album?.(feathers());
   mietteAwards.migrate();
   let done=0,gold=0;
   for(let i=1;i<=chapters.length;i++)for(let j=0;j<3;j++){const r=result(i,j);if(r.medal)done++;if(r.medal===3)gold++}
@@ -299,5 +301,5 @@ window.mietteChapters = (() => {
  if(window.mietteFree&&query.get('chapitre')==='4')remember('4-0');
  if(window.mietteFree&&query.get('chapitre')==='5')remember('5-0');
  if(window.mietteFree&&query.get('chapitre')==='6')remember('6-0');
- return { entered,remember,open,refreshContinue,resumeAvailable,continueAdventure:()=>next().run() };
+ return { feathers,entered,remember,open,refreshContinue,resumeAvailable,continueAdventure:()=>next().run() };
 })();

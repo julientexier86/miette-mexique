@@ -141,6 +141,7 @@ window.chapterFinales = (() => {
     '\n\n' + Math.ceil(s.timeLeft) + ' s de marge' + (s.falls === 0 && s.errors === 0 ? ' · traversée sans faute' : '') + '.',
    pyramid ? 'Continuer vers Tulum' : 'Continuer vers Bacalar',
    () => pyramid ? window.tulum.intro(false,true) : window.bacalar.intro(true), 'Retour au chapitre', back);
+  window.mietteArrival?.reward(pyramid?2:3,$('#primary'));
   window.tulum?.refreshEntry();
   window.bacalar?.refreshEntry();
   hud();

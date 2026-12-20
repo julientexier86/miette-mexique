@@ -115,6 +115,7 @@ window.bacalarTrail = (() => {
     const next = $('#reefNext');
     next.hidden = false;
     next.onclick = () => window.mietteChapters.open(5);
+    window.mietteArrival?.reward(4,next);
    }
   }
   window.bacalar.refreshEntry();
