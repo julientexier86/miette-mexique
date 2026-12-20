@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="fr"><head>
-<meta charset="utf-8"><meta name="miette-build" content="90"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8"><meta name="miette-build" content="93"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#201a32"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Miette">
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.png"><link rel="apple-touch-icon" href="./icon.png">
 <title>La poursuite de Miette</title>
-<link rel="stylesheet" href="./style.css?v=90"></head>
+<link rel="stylesheet" href="./style.css?v=93"></head>
 <body><main id="app">
 <canvas id="scene" width="960" height="540" aria-label="Les toits de Valladolid"></canvas>
 <div id="vignette" aria-hidden="true"></div>
@@ -35,7 +35,7 @@
 <div class="depart"><button id="continueAdventure" class="continue-adventure" type="button"><strong id="continueHeading">Continuer l’aventure</strong><small id="continueLevel">Les Toits de Valladolid</small></button>
 <button id="chapterJournalEntry" type="button"><svg aria-hidden="true" viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7l9-4 10 4 9-4v22l-9 4-10-4-9 4zM11 3v22m10-18v22"/></svg><span>Carte du Mexique<small>Carnet des explorateurs</small></span></button></div>
 <div class="picks"><button data-hero="0"><img src="camille-visage.webp" alt=""><span><small>JOUER</small>Camille</span></button><button data-hero="1"><img src="clara-visage.webp" alt=""><span><small>JOUER</small>Clara</span></button></div>
-<div class="home-actions"><button id="prologueReplay" class="text-btn" type="button">Voir le prologue</button><button id="mode" class="text-btn" aria-pressed="false">Course automatique · changer</button></div>
+<div class="home-actions"><button type="button" class="text-btn" id="parkourHome">Parkour · Valladolid</button><button id="prologueReplay" class="text-btn" type="button">Voir le prologue</button><button id="mode" class="text-btn" aria-pressed="false">Course automatique · changer</button></div>
 <details class="old-route"><summary>Raccourcis du parcours</summary><nav class="chapter-route" aria-label="Progression du chapitre 1">
   <div class="chapter-route-heading"><span>LE PARCOURS</span><span id="campaignProgress">0 / 3 étapes terminées</span></div>
   <div class="chapter-route-steps">
@@ -112,6 +112,9 @@
   <div class="scenes"><button id="journalEpilogue" class="text-btn" type="button" hidden>Jouer l’épilogue</button><div class="replays"><button id="arrivalReplay" hidden></button><button id="arrivalExtra" hidden></button></div></div>
   </div></div>
   <div class="log-pages" tabindex="-1">
+  <button type="button" id="parkourFree">Valladolid · Le vol des clochers <span>Parkour　›</span></button>
+  <button type="button" id="surfFree">Tulum · La vague de Miette <span>Surf libre　›</span></button>
+  <button type="button" id="raceCoba">Cobá · Dévaler la jungle à vélo <span>Course libre　›</span></button>
   <div class="journal-overview" aria-label="Progression globale"><div class="journal-overview-head"><strong>Mon carnet de voyage</strong><span id="journalTotal">0 / 18 niveaux</span></div><div class="journal-meter"><i id="journalProgress"></i></div><div class="journal-stats"><span><b id="journalGold">0 / 18</b> médailles d’or</span><span><b id="journalSecrets">0 / 42</b> découvertes</span><span><b id="journalCards">0 / 6</b> cartes</span></div></div>
   <button type="button" class="text-btn" id="backMap">↑ Revenir à la carte</button>
   <p id="journalPitch"></p>
@@ -123,8 +126,8 @@
 </section>
 <section id="modal" class="overlay dialog" hidden><div class="card">
 <p id="panelLabel" class="eyebrow"></p><h2 id="panelTitle"></h2><p id="panelText"></p>
-<div class="card-actions"><button id="primary" class="primary"></button><button id="secondary" class="text-btn"></button><button id="roofChoiceBack" class="text-btn" type="button" hidden>Annuler</button><button id="templeFinal" type="button" class="text-btn" hidden>Aller à la finale</button><button id="cobaNext" type="button" class="text-btn" hidden>Continuer vers Cobá · chapitre 2</button><button id="tulumNext" type="button" class="text-btn" hidden>Partir pour Tulum</button><button id="bacalarNext" type="button" class="text-btn" hidden>Partir pour Bacalar</button><button id="bacalarContinue" type="button" class="text-btn" hidden>Continuer vers les Chenaux</button><button id="chapterFinaleNext" type="button" class="text-btn" hidden></button><button id="reefNext" type="button" class="text-btn" hidden>Continuer vers Puerto Morelos</button></div>
+<div class="card-actions"><button id="primary" class="primary"></button><button id="parkourWin" hidden class="text-btn" type="button">Par les tyroliennes　›</button><button id="surfTulum" class="text-btn" type="button" hidden>Surfer à Tulum　›</button><button id="secondary" class="text-btn"></button><button id="roofChoiceBack" class="text-btn" type="button" hidden>Annuler</button><button id="templeFinal" type="button" class="text-btn" hidden>Aller à la finale</button><button id="cobaNext" type="button" class="text-btn" hidden>Continuer vers Cobá · chapitre 2</button><button id="tulumNext" type="button" class="text-btn" hidden>Partir pour Tulum</button><button id="bacalarNext" type="button" class="text-btn" hidden>Partir pour Bacalar</button><button id="bacalarContinue" type="button" class="text-btn" hidden>Continuer vers les Chenaux</button><button id="chapterFinaleNext" type="button" class="text-btn" hidden></button><button id="reefNext" type="button" class="text-btn" hidden>Continuer vers Puerto Morelos</button></div>
 </div></section>
 <p id="saveNotice" role="status" hidden>La sauvegarde est indisponible. Ta progression est conservée pendant cette session.</p>
 <div id="rotate" hidden>Passe en paysage pour voir plus loin.</div>
-<section id="arrival" hidden role="dialog" aria-modal="true" aria-label="Scène du chapitre"><canvas width="960" height="540" aria-hidden="true"></canvas><div class="arrival-caption"><strong></strong><span></span></div><button type="button">Passer ›</button></section></main><script src="./arrival.js?v=90" defer></script><script src="./soundscape.js?v=90" defer></script><script src="./game.js?v=90" defer></script><script src="./ines.js?v=90" defer></script><script src="./zaci.js?v=90" defer></script><script src="./chichen.js?v=90" defer></script><script src="./chapter-finales.js?v=90" defer></script><script src="./coba.js?v=90" defer></script><script src="./tulum.js?v=90" defer></script><script src="./bacalar.js?v=90" defer></script><script src="./bacalar-trail.js?v=90" defer></script><script src="./reef.js?v=90" defer></script><script src="./puerto-finale.js?v=90" defer></script><script src="./holbox.js?v=90" defer></script><script src="./epilogue.js?v=90" defer></script><script src="./prologue.js?v=90" defer></script><script src="./journal.js?v=90" defer></script></body></html>
+<section id="arrival" hidden role="dialog" aria-modal="true" aria-label="Scène du chapitre"><canvas width="960" height="540" aria-hidden="true"></canvas><div class="arrival-caption"><strong></strong><span></span></div><button type="button">Passer ›</button></section></main><script src="./arrival.js?v=93" defer></script><script src="./soundscape.js?v=93" defer></script><script src="./game.js?v=93" defer></script><script src="./ines.js?v=93" defer></script><script src="./zaci.js?v=93" defer></script><script src="./chichen.js?v=93" defer></script><script src="./chapter-finales.js?v=93" defer></script><script src="./coba.js?v=93" defer></script><script src="./tulum.js?v=93" defer></script><script src="./bacalar.js?v=93" defer></script><script src="./bacalar-trail.js?v=93" defer></script><script src="./reef.js?v=93" defer></script><script src="./puerto-finale.js?v=93" defer></script><script src="./holbox.js?v=93" defer></script><script src="./epilogue.js?v=93" defer></script><script src="./prologue.js?v=93" defer></script><script src="./journal.js?v=93" defer></script></body></html>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="miette-build" content="93">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tulum · La vague de Miette</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;font:600 16px system-ui;background:#052835;color:#fff4d8}
+main{position:absolute;inset:0;margin:auto;width:min(100vw,198dvh);height:min(100dvh,60vw);overflow:hidden}
+canvas,#veil{position:absolute;width:100%;height:100%;inset:0}
+#veil{display:flex;align-items:center;padding:0 max(5%,env(safe-area-inset-left));background:linear-gradient(90deg,#051d2bf7,#062b39e6 34%,#05233300 77%);z-index:2}
+article{width:min(50%,510px)}
+small{font-size:clamp(10px,1.42vw,16px);letter-spacing:.14em;color:#8ef3dc}
+h1{font:900 clamp(32px,10.5dvh,94px)/.95 Georgia;letter-spacing:-.05em;margin:.23em 0}
+em{color:#ffd47c}
+p{font-size:clamp(13px,1.9vw,20px);line-height:1.4;margin:0 0 1em;text-wrap:pretty}
+button{color:#fff7dc;font:bold clamp(13px,1.75vw,18px) system-ui;cursor:pointer;background:#092839e8;border:1px solid #fff4ca85;border-radius:13px;min-width:44px;min-height:44px;padding:0 13px}
+#go{background:#ffcf77;color:#1c2930;box-shadow:0 4px #a2522f;padding:10px 24px}
+#tools,#pad{display:flex;position:absolute;gap:6px;right:max(2%,env(safe-area-inset-right));z-index:3}
+#tools{top:max(2%,env(safe-area-inset-top))}
+#pad{left:max(3%,env(safe-area-inset-left));right:max(3%,env(safe-area-inset-right));bottom:max(4%,env(safe-area-inset-bottom));justify-content:space-between}
+#pad button{width:clamp(115px,20vw,210px);height:clamp(56px,16dvh,98px);border-radius:24px;border:2px solid #ffe4a8;font-size:clamp(15px,2.1vw,22px)}
+#pad button.down,button:active{background:#ffe3a0;color:#0c3442;transform:translateY(2px)}
+[hidden]{display:none!important}
+@media(max-height:350px){p{font-size:12px;margin-bottom:8px}article{width:56%}h1{font-size:29px}#tools button{padding:0 8px}}
+@media(orientation:portrait){
+ main{height:100dvh}canvas{height:58vw;top:15vh}
+ #veil{align-items:flex-end;padding-bottom:10vh;background:linear-gradient(0deg,#052633 45%,transparent 69%)}
+ article{width:100%}h1{font-size:min(10vw,6dvh)}p{font-size:clamp(13px,2vh,18px)}
+ #pad{bottom:15vh}#pad button{height:80px;width:44%}
+}
+</style></head>
+<body><main>
+<canvas width="960" height="540" aria-label="Surf dans la crique de Tulum"></canvas>
+<section id="veil"><article><small id="tag">TULUM　 /　 MEXIQUE 2027</small>
+<h1>La vague<br><em>de Miette</em></h1>
+<p id="info">Trois vagues au pied des ruines. Maintiens pour plonger sous le rouleau. Relâche pour remonter, puis lance une figure au sommet.</p>
+<button id="go">À l’eau　›</button></article></section>
+<div id="tools"><button id="leave" hidden>Retour</button><button id="music">Son off</button><button id="pause" aria-label="Pause" hidden>Ⅱ</button></div>
+<div id="pad" hidden><button id="dive">Plonger</button><button id="trick">Figure</button></div>
+<audio id="score" loop preload="none" src="musique-cote.m4a"></audio></main>
+<script src="./surf.js?v=93"></script></body></html>

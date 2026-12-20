@@ -76,6 +76,21 @@ window.tulum = (() => {
   status.textContent = open ? clean ? 'PASSE SANS FAUTE' : done ? 'PASSE OUVERTE' : 'CHAPITRE OUVERT' : window.coba?.isComplete() ? 'TERMINER NOHOCH MUL' : 'TERMINER COBÁ';
  }
 
+ // Surf is an independent excursion. Return to this exact panel, even on a saved run.
+ function surf(){
+  const shell=document.createElement('dialog'),frame=document.createElement('iframe');
+  shell.id='raceDialog';
+  frame.title='La vague de Miette';
+  frame.src='./surf.html?v=93#'+[+hero,+sound,+(mode==='chapters')].join(',');
+  shell.append(frame);document.body.append(shell);
+  window.mietteAudio?.setScene(-1);
+  shell.onclose=()=>{shell.remove();window.mietteAudio?.setScene(11)};
+  frame.onload=()=>frame.focus();
+  shell.showModal();
+ }
+ for(const id of ['#surfTulum','#surfFree']){
+  const button=$(id);if(button)button.onclick=surf;
+ }
  function intro(preferCove = false,resumeCove = false) {
   if (!campaignGate(3)) return;
   if (!available()) {
@@ -89,6 +104,7 @@ window.tulum = (() => {
   s = fresh();
   display('screen');
   const saved = preferCove === true ? null : readPassage();
+  const surfOption=$('#surfTulum');if(surfOption)surfOption.hidden=false;
   const shore = resumeCove ? gameCheckpoint.resume('tulum-crique') : null;
   const character = hero ? 'Clara' : 'Camille';
   const other = hero ? 'Camille' : 'Clara';

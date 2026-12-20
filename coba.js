@@ -245,6 +245,24 @@ window.coba=(()=>{
   }
   hud();
  }
+ // The ride never owns a campaign checkpoint. The finale is already unlocked.
+ function descent(campaign=false){
+  const dialog=document.createElement('dialog'),frame=document.createElement('iframe');
+  dialog.id='raceDialog';
+  frame.title='La Déchirure de Cobá';
+  frame.src='./descente.html?v=93#'+[+campaign,hero,+sound].join(',');
+  dialog.append(frame);document.body.append(dialog);
+  window.mietteAudio?.setScene(-1);
+  dialog.onclose=()=>{
+   dialog.remove();
+   window.mietteAudio?.setScene(11);
+   if(campaign&&dialog.returnValue==='continue')window.chapterFinales.open(6,true);
+  };
+  dialog.showModal();
+  frame.onload=()=>frame.focus();
+ }
+ const trial=$('#raceCoba');
+ if(trial)trial.onclick=()=>descent();
  function finishChapter(){
   s.won=true;
   s.completed=true;
@@ -255,8 +273,8 @@ window.coba=(()=>{
   display('win');
   const finale=window.chapterFinales;
   panel(finale?'COBÁ · NIVEAU 2 / 3 TERMINÉ':'COBÁ · CHAPITRE II TERMINÉ',finale?'La piste de Nohoch Mul':'Un signal pour Tulum',
-   finale?'Les bornes arrêtent enfin de déplacer les pistes. Au nord, la forêt s’ouvre sur Nohoch Mul. Inès y a repéré deux terrasses où déplier la carte.':'Inès peut enfin lâcher le levier. Les trois chemins restent en place. Elle retourne la carte du Collectionneur. Au dos, une petite lanterne tourne au bord de la mer.\n\n« À Tulum, ce signal devrait déjà être allumé », dit-elle.',
-   'Revoir la clairière',()=>{s.won=false;display('play');hud()},'Retour à l’accueil',menu);
+   finale?'L’encre dévore la piste ! Suis Miette à vélo et déplie la carte en plein vol. Inès t’attend au pied du temple.':'Inès peut enfin lâcher le levier. Les trois chemins restent en place. Elle retourne la carte du Collectionneur. Au dos, une petite lanterne tourne au bord de la mer.\n\n« À Tulum, ce signal devrait déjà être allumé », dit-elle.',
+   finale?'Dévaler la jungle à vélo':'Revoir la clairière',finale?()=>descent(true):()=>{s.won=false;display('play');hud()},'Retour à l’accueil',menu);
   if(finale){
    const next=$('#chapterFinaleNext');
    next.textContent='Continuer vers Nohoch Mul';next.hidden=false;next.onclick=()=>finale.open(6,true);

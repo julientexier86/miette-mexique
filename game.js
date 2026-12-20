@@ -1914,6 +1914,8 @@ function display(m,arrivalId=level){
  mode=m;mietteSecrets.reset();last=0;debt=0;cinemaDelta=0;drawAt=-Infinity;hudAt=-Infinity;resetRenderStats();queueFrame();const quality=$('#quality');if(quality)quality.hidden=m==='play'||m==='prologue';nextWings=clock+.33;wingsUntil=0;mietteGaze=[newGaze(),newGaze()];window.mietteAudio?.setScene(m==='play'?([0,1,2,7,6,8,7,6,9,6,10,10][level]):m==='pause'||m==='prologue'?-1:11);clear();$('#menu').hidden=m!=='menu';const journal=$('#chapterJournal');if(journal)journal.hidden=m!=='chapters';const cover=$('#cobaHome');if(cover)cover.hidden=m!=='coba-home';$('#modal').hidden=!['pause','win','screen'].includes(m);
  $('#storyCue').hidden=true;const nextChapter=$('#cobaNext');if(nextChapter)nextChapter.hidden=true;const tulumNext=$('#tulumNext');if(tulumNext)tulumNext.hidden=true;const bacalarNext=$('#bacalarNext');if(bacalarNext)bacalarNext.hidden=true;const bacalarContinue=$('#bacalarContinue');if(bacalarContinue)bacalarContinue.hidden=true;const finaleNext=$('#chapterFinaleNext');if(finaleNext)finaleNext.hidden=true;const reefNext=$('#reefNext');if(reefNext)reefNext.hidden=true;
  $('#templeGuide').hidden=true;$('#templeFinal').hidden=true;
+ const parkourWin=$('#parkourWin');if(parkourWin)parkourWin.hidden=true;
+ const surfButton=$('#surfTulum');if(surfButton)surfButton.hidden=true;
  const roofBack=$('#roofChoiceBack');if(roofBack)roofBack.hidden=true;
  $('#prologue').hidden=m!=='prologue';$('#app').dataset.prologue=String(m==='prologue');
  if(m!=='screen'||level!==2){$('#cinemaCue').hidden=true;$('#app').dataset.ending='false';}
@@ -2060,11 +2062,30 @@ function pause(){
  saveRoofCheckpoint();display('pause');
  panel('VALLADOLID · PAUSE','Une petite halte','Traverse les huit quartiers et franchis l’arrivée avec '+roofGoal+' points. Saute par-dessus les obstacles et cours sous les banderoles. Les tremplins dorés te permettent d’attraper les anneaux. Ils sont facultatifs. Chaque chute te coûte une vie. Il te reste '+Math.max(0,ROOF_LIVES-state.falls)+' sur 10. Tant qu’il t’en reste, tu reprends au dernier fanion. À zéro vie, tu recommences le parcours avec zéro point.','Reprendre',()=>{display('play');state.gate=Math.max(state.gate,.42)},'Changer de personnage',menu);
 }
+// Side route. It never calls start(), which would clear the campaign flag.
+function openParkour(){
+ const shell=document.createElement('dialog'),frame=document.createElement('iframe');
+ shell.id='raceDialog';
+ frame.title='Valladolid · Le vol des clochers';
+ frame.src='./parkour.html?v=93#'+[+hero,+sound,mode].join(',');
+ shell.append(frame);document.body.append(shell);
+ window.mietteAudio?.setScene(-1);
+ shell.onclose=()=>{
+  shell.remove();window.mietteAudio?.setScene(11);
+  if(shell.returnValue==='cenote'&&mode==='win'&&level===0)window.zaci?.intro();
+ };
+ frame.onload=()=>frame.focus();
+ shell.showModal();
+}
+for(const id of ['#parkourHome','#parkourFree','#parkourWin']){
+ const entry=$(id);if(entry)entry.onclick=openParkour;
+}
 function complete(){
  mietteAwards.mask("anneau-",state.ringMask,8);mietteAwards.mask("toit-cachet-",state.bit,3);
  mietteAwards.earn("1-1",state.ringCount===8&&state.falls<=2?3:state.ringCount>=4&&state.falls<=5?2:1,state.time);
  gameCheckpoint.clear('toits');campaignFinish(0);
  display('win');update(true);
+ const entry=$('#parkourWin');if(entry)entry.hidden=false;
  try{const t=mietteSave.getItem('miette-best-500k-v49');if(!t||Number(t)>state.time)mietteSave.setItem('miette-best-500k-v49',String(state.time));}catch{}
  const duration=roofTime(state.time);
  panel('VALLADOLID · '+roofGoal+' POINTS','Miette plonge vers Zací !',(hero?'Clara':'Camille')+' rattrape Miette au-dessus de la place, mais la pie plonge dans le cénote Zací avec le plan. Vite, il faut la suivre !\n'+roofNumber.format(state.score)+' pts · '+state.stamp+' / 3 cachets · '+state.ringCount+' / '+roofRings.length+' anneaux · '+duration+' de course · '+state.bounces+' rebonds · '+state.falls+' '+(state.falls===1?'chute':'chutes')+(state.upper?'\nTerrasse · tu as coupé la route de Miette.':state.low?'\nAuvents du marché · tu as suivi Miette.':''),window.zaci?'Suivre Miette au cénote':'Rejouer',()=>window.zaci?window.zaci.intro():start(hero),'Retour à l’accueil',menu);

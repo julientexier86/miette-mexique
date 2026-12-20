@@ -1,6 +1,6 @@
-const CACHE='miette-valladolid-v90';
+const CACHE='miette-valladolid-v93';
 const BUILD=CACHE.split('-v').at(-1);
-const ASSETS=['./','./index.html','./musique-brume.m4a','./musique-cenote.m4a','./musique-cote.m4a','./musique-jungle.m4a','./musique-lagune.m4a','./musique-rapides.m4a','./musique-toits.m4a','./arrival.js?v=90','./son-recif.m4a','./son-bacalar.m4a','./son-holbox.m4a','./son-coba.m4a','./style.css?v=90','./soundscape.js?v=90','./son-valladolid.m4a','./son-zaci.m4a','./son-chichen.m4a?v=27','./son-plouf.m4a','./son-galerie.m4a','./game.js?v=90','./ines.js?v=90','./zaci.js?v=90','./chichen.js?v=90','./coba.js?v=90','./chapter-finales.js?v=90','./nohoch-mul-vista.webp','./tulum-quai-vista.webp','./tulum.js?v=90','./tulum-vista.webp','./bacalar.js?v=90','./bacalar-vista.webp','./bacalar-fort.webp','./bacalar-trail.js?v=90','./journal.js?v=90','./reef.js?v=90','./puerto-recif.webp','./puerto-finale.js?v=90','./puerto-jetee.webp','./puerto-vente.webp','./holbox.js?v=90','./epilogue.js?v=90','./holbox-brume.webp','./holbox-mangrove.webp','./holbox-phare.webp','./son-tulum.m4a','./prologue.js?v=90','./manifest.webmanifest','./cover.webp','./coba-cover.webp','./actors.webp','./turnarounds.webp','./course-six-poses.webp','./appuis-terrain.webp','./saut-profil.webp','./saut-face-dos.webp','./course-appuis.webp','./valladolid-vista.webp','./zaci-vista.webp','./nage-zaci.webp','./joie-zaci.webp','./faille-zaci.webp','./toits-zaci-heroes.webp','./chichen-movement.webp','./chichen-flore.webp','./chichen-aube.webp','./chichen-parvis.webp','./chichen-personnages.webp','./camille-visage.webp','./clara-visage.webp','./icon.png'];
+const ASSETS=['./','./index.html','./musique-brume.m4a','./musique-cenote.m4a','./musique-cote.m4a','./musique-jungle.m4a','./musique-lagune.m4a','./musique-rapides.m4a','./musique-toits.m4a','./arrival.js?v=93','./son-recif.m4a','./son-bacalar.m4a','./son-holbox.m4a','./son-coba.m4a','./style.css?v=93','./soundscape.js?v=93','./son-valladolid.m4a','./son-zaci.m4a','./son-chichen.m4a?v=27','./son-plouf.m4a','./son-galerie.m4a','./game.js?v=93','./ines.js?v=93','./zaci.js?v=93','./chichen.js?v=93','./coba.js?v=93','./descente.html?v=93','./descente.js?v=93','./chapter-finales.js?v=93','./nohoch-mul-vista.webp','./tulum-quai-vista.webp','./parkour.html?v=93','./parkour.js?v=93','./surf.html?v=93','./surf.js?v=93','./tulum.js?v=93','./tulum-vista.webp','./bacalar.js?v=93','./bacalar-vista.webp','./bacalar-fort.webp','./bacalar-trail.js?v=93','./journal.js?v=93','./reef.js?v=93','./puerto-recif.webp','./puerto-finale.js?v=93','./puerto-jetee.webp','./puerto-vente.webp','./holbox.js?v=93','./epilogue.js?v=93','./holbox-brume.webp','./holbox-mangrove.webp','./holbox-phare.webp','./son-tulum.m4a','./prologue.js?v=93','./manifest.webmanifest','./cover.webp','./coba-cover.webp','./actors.webp','./turnarounds.webp','./course-six-poses.webp','./appuis-terrain.webp','./saut-profil.webp','./saut-face-dos.webp','./course-appuis.webp','./valladolid-vista.webp','./zaci-vista.webp','./nage-zaci.webp','./joie-zaci.webp','./faille-zaci.webp','./toits-zaci-heroes.webp','./chichen-movement.webp','./chichen-flore.webp','./chichen-aube.webp','./chichen-parvis.webp','./chichen-personnages.webp','./camille-visage.webp','./clara-visage.webp','./icon.png'];
 function validAsset(url,response){
  if(response?.status!==200)return false;
  const pathname=new URL(url,self.registration.scope).pathname;
@@ -12,7 +12,7 @@ async function readAsset(url){
   try{
    const response=await fetch(url,{cache:'reload'});
    if(!validAsset(url,response))throw Error('HTTP '+response.status);
-   if(ASSETS.slice(0,2).includes(url)&&!(await response.clone().text()).includes('<meta name="miette-build" content="'+BUILD+'">')){
+   if((ASSETS.slice(0,2).includes(url)||url.startsWith('./descente.html')||url.startsWith('./surf.html')||url.startsWith('./parkour.html'))&&!(await response.clone().text()).includes('<meta name="miette-build" content="'+BUILD+'">')){
     throw Error('Offline shell has not reached build '+BUILD);
    }
    return response;
@@ -78,13 +78,14 @@ self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url), root=new URL(self.registration.scope);
  if(e.request.method!=='GET'||u.origin!==root.origin||!u.pathname.startsWith(root.pathname))return;
  const navigation=e.request.mode==='navigate';
- if(navigation&&u.pathname!==root.pathname&&u.pathname!==root.pathname+'index.html')return;
+ const race=navigation&&['descente.html','surf.html','parkour.html'].some(file=>u.pathname===root.pathname+file);
+ if(navigation&&!race&&u.pathname!==root.pathname&&u.pathname!==root.pathname+'index.html')return;
  // A cold launch must not wait for a failing connection. Registration still checks for updates.
- const key=navigation?'./':e.request;
+ const key=navigation&&!race?'./':e.request;
  e.respondWith((async()=>{
   const hit=await caches.match(key,{cacheName:CACHE}).catch(()=>null);
   if(validAsset(e.request.url,hit))return hit;
-  if(navigation){
+  if(navigation&&!race){
    const fallback=await caches.match('./index.html',{cacheName:CACHE}).catch(()=>null);
    if(fallback?.ok)return fallback;
   }
