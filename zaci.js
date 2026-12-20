@@ -272,6 +272,7 @@ window.zaci=(()=>{
   lens=lerp(lens,target,1-Math.exp(-dt*(target<lens?8.2:4.2)));
  }
  function tick(dt){
+  window.mietteAudio?.intensity?.(z.transfer?.82:z.swimming?.58:z.ground?.08:.36);
   z.t+=dt;approachLens(dt);branchLine();
   mietteSecrets.observe("1-2",dt,!z.swimming&&!z.transfer&&z.ground&&z.floor===ALCOVE&&Math.abs(z.x-859)<24,Math.abs(z.vx)<32);
   for(const d of z.drops){d.t-=dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=153*dt}

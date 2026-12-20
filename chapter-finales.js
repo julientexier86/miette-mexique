@@ -77,11 +77,13 @@ window.chapterFinales = (() => {
   stick.addEventListener(event, e => { if (e.pointerId === pointer) clear(); });
  }
 
+ // Leave room for the thumb at spawn without moving any collision geometry.
+ const cameraFor = x => clip(x - 315, -112, 1070);
  function reset(id, target = sails[(run++) % sails.length]) {
   const [x, y] = checkpoints[id][0];
-  s = { jumpFX:makeJumpFX(), x, y, target, maxX: x, vx: 0, vy: 0, face: 1, ground: true, camera: 0, time: 0,
+  s = { jumpFX:makeJumpFX(), x, y, target, maxX: x, vx: 0, vy: 0, face: 1, ground: true, camera: cameraFor(x), time: 0,
    notes: 0, aim: null, bearing: 480, checkpoint: 0, timeLeft: duration, started: false,
-   falls: 0, errors: 0, grace: 0, message: '', until: 0, reveal: null };
+   falls: 0, errors: 0, grace: 0, edge: 0, pendingJump: 0, message: '', until: 0, reveal: null };
  }
 
  function open(id,resume = false) {
@@ -102,7 +104,7 @@ window.chapterFinales = (() => {
   const sail = level===7 && saved ? sails.find(item=>item.name===saved.sail) : null;
   reset(level,sail||s.target);
   if(saved&&Number.isInteger(saved.post)&&checkpoints[level][saved.post]){
-   s.resumed=true;s.checkpoint=saved.post;[s.x,s.y]=checkpoints[level][saved.post];s.camera=Math.max(0,s.x-315);
+   s.resumed=true;s.checkpoint=saved.post;[s.x,s.y]=checkpoints[level][saved.post];s.camera=cameraFor(s.x);
    if(level===6)s.notes=Number(saved.notes)&3;
    else if(saved.post>0)s.timeLeft=21;
   }
@@ -121,6 +123,7 @@ window.chapterFinales = (() => {
  }
 
  function pause() {
+  s.pendingJump = 0;
   display('pause');
   panel(data[level].place + ' · PAUSE', 'Une pause sur le chemin',
    level === 6 ? 'A pour sauter ou baisser la carte. B près d’un repère, puis joystick pour aligner le viseur et B pour confirmer.' :
@@ -150,7 +153,7 @@ window.chapterFinales = (() => {
 
  function fail() {
   s.timeLeft = 0;
-  display('screen');
+  display('screen');duoResult('retry');
   panel('TULUM · DÉPART MANQUÉ', 'La capitaine largue les amarres',
    'Réessaie en repérant le fanion en avance. La passerelle remonte après chaque accostage, puis le bateau revient.' ,
    'Repartir du quai', start, 'Retour au chapitre', back);
@@ -162,7 +165,12 @@ window.chapterFinales = (() => {
    s.aim = null;
    return;
   }
-  if (!s.ground) return;
+  // The same impulse applies on the edge and on the landing frame.
+  if (!s.ground && !s.edge) {
+   if (s.vy > 0) s.pendingJump = .12;
+   return;
+  }
+  s.edge = s.pendingJump = 0;
   s.ground = false;
   startJumpFX(s.jumpFX,Math.abs(s.vx));
   s.vy = -425;
@@ -193,6 +201,7 @@ window.chapterFinales = (() => {
      playTone(155, .17, 'triangle', .052);
      return;
     }
+    s.foundAt=s.time;
     s.notes |= 1 << posts.indexOf(s.aim);
     savePoint();
     s.aim = null;
@@ -234,6 +243,7 @@ window.chapterFinales = (() => {
   s.jumpFX=makeJumpFX();
   s.vx = s.vy = 0;
   s.ground = true;
+  s.edge = s.pendingJump = 0;
   s.falls++;
   s.grace = 1.15;
   if (level === 7) s.timeLeft -= 2;
@@ -247,6 +257,7 @@ window.chapterFinales = (() => {
   s.time += dt;
   const pyramid=level===6,pos=pyramid?[1110,343]:[548,320];
   mietteSecrets.observe(pyramid?"2-3":"3-3",dt,!s.aim&&s.ground&&Math.abs(s.x-pos[0])<32&&Math.abs(s.y-pos[1])<8,Math.abs(s.vx)<45);
+  window.mietteAudio?.intensity?.(pyramid?(s.aim?.18:Math.abs(s.vx)/295):.32+Math.max(0,16-s.timeLeft)/22+(s.ground?0:.23));
   s.grace = Math.max(0, s.grace - dt);
   const direction = clip(stickX + Number(held.right) - Number(held.left), -1, 1);
   if (s.aim) {
@@ -274,9 +285,12 @@ window.chapterFinales = (() => {
    s.ground = true;
    break;
   }
+  s.edge = s.ground ? 0 : wasGrounded ? .09 : Math.max(0, s.edge - dt);
+  s.pendingJump = Math.max(0, s.pendingJump - dt);
   if (s.ground) checkpoints[level].forEach(([x, y], i) => {
    if (i > s.checkpoint && Math.abs(s.x-x) <= 23 && s.y === y) {s.checkpoint=i;savePoint();}
   });
+  if (s.ground && s.pendingJump) jump();
   const driftwood = level === 7 && [[768, 374], [1482, 376]].some(([x, y]) =>
    s.grace <= 0 && Math.abs(s.y - y) < 26 && Math.abs(s.x - cart(s.time, x)) < 22
   );
@@ -284,7 +298,7 @@ window.chapterFinales = (() => {
   else if (driftwood) recover('Chariot ! Saute par-dessus ou prends la passerelle haute. · 2 s perdues.');
   if (level === 7 && s.timeLeft <= 0) { fail(); return; }
   s.maxX = Math.max(s.maxX, s.x);
-  s.camera = lerp(s.camera, clip(s.x - 315, 0, 1070), 1 - Math.exp(-dt * 5));
+  s.camera = lerp(s.camera, cameraFor(s.x), 1 - Math.exp(-dt * 5));
   if (level === 6 && s.x > 265 && s.reveal === null) s.reveal = s.time;
  }
 
@@ -292,22 +306,24 @@ window.chapterFinales = (() => {
   const pyramid = level === 6;
   const target = pyramid ? near(posts, 58) : near(sails, 85);
   const progress = mode === 'win' ? 100 : Math.min(98, Math.floor(100 * s.maxX / 1900));
-  $('#placeName').textContent = data[level].place;
-  $('#leg').textContent = '03 / 03';
+  hudText('#placeName', data[level].place);
+  hudText('#leg', '03 / 03');
   $('#progress').style.width = progress + '%';
-  $('.meter').setAttribute('aria-valuenow', progress);
-  $('#stamps').dataset.urgent = String(!pyramid && s.timeLeft < 9 && mode === 'play');
-  $('#stampcount').textContent = pyramid ? Number(Boolean(s.notes & 1)) + Number(Boolean(s.notes & 2)) + ' / 2 REPÈRES' :
-   s.target.icon + ' ' + s.target.name.toUpperCase() + ' · ' + Math.ceil(s.timeLeft) + ' s';
-  $('#jumpLabel').textContent = s.aim ? 'RETOUR' : 'SAUTER';
-  $('#actLabel').textContent = !pyramid ? 'PARLER' : s.aim ? 'VALIDER' : 'OBSERVER';
-  $('#act').dataset.near = String(Boolean(s.aim || target || (pyramid && s.x > 1790 && s.y < 240)));
+  hudMeter(progress);
+  hudFlag('#stamps','urgent',String(!pyramid && s.timeLeft < 9 && mode === 'play'));
+  hudText('#stampcount', pyramid ? Number(Boolean(s.notes & 1)) + Number(Boolean(s.notes & 2)) + ' / 2 REPÈRES' :
+   s.target.icon + ' ' + s.target.name.toUpperCase() + ' · ' + Math.ceil(s.timeLeft) + ' s');
+  hudText('#jumpLabel', s.aim ? 'RETOUR' : 'SAUTER');
+  hudText('#actLabel', !pyramid ? 'PARLER' : s.aim ? 'VALIDER' : 'OBSERVER');
+  const ready = pyramid ? s.aim || target || (s.x > 1790 && s.y < 240) :
+   target === s.target && berth(target).docked;
+  hudFlag('#act','near',Boolean(ready && s.grace <= 0));
   let instruction = !pyramid ? 'Rejoins la voile au fanion ' + s.target.icon + ' ' + s.target.name.toLowerCase() :
    s.notes === 3 ? 'Rejoins le belvédère et confirme la route avec B' : 'Observe les deux bornes dorées avec B';
   if (!pyramid && aboveBerth()) instruction = descend;
   if (!pyramid && target === s.target) instruction = berth(target).docked ? 'Passerelle posée · B pour parler' : 'Bonne voile · attends la passerelle';
   if (s.aim) instruction = s.aim.hint;
-  const text = s.time < s.until ? s.message : instruction;
+  const text = s.time < s.until && (pyramid || !ready || s.grace > 0) ? s.message : instruction;
   if ($('#mission').textContent !== text) $('#mission').textContent = text;
  }
 
@@ -335,7 +351,7 @@ window.chapterFinales = (() => {
  function background(pyramid, focused) {
   const art = data[level].cover;
   rect(0, 0, W, H, pyramid ? '#23544d' : '#276e83');
-  const parallax = focused ? 38 : (s.camera / 1070) * 148;
+  const parallax = focused ? 38 : ((s.camera + 112) / 1182) * 148;
   if (hasArt(art)) g.drawImage(art, -parallax, 0, W + 148, H);
   if(!focused){
    if(pyramid)scenery.flock(715-parallax,104,'#263f42ca');
@@ -472,13 +488,22 @@ window.chapterFinales = (() => {
   }
   const prior = cam;
   cam = s.camera;
+  const cheer=clip((s.time-(s.foundAt??-5))/1.32,0,1);
+  const loop=motionOff?0:Math.sin(cheer*Math.PI);
   if (pyramid && hasArt(castArt)) {
    g.save();
-   g.translate(clip(s.x + 82, 166, 1890) - s.camera, Math.max(125, s.y - 92));
+   g.translate(clip(s.x+82,166,1890)-s.camera-68*loop,Math.max(125,s.y-92)-34*loop);
+   g.scale(cheer<.6||s.grace>0?-1:1,1);
+   g.rotate(loop*.24);
    drawMiettePose(castArt, motionOff ? 0 : Math.floor(s.time * 8) % 2, 49, 50, -32, false);
    g.restore();
   }
-  if(!jumpPose(s.x-s.camera,s.y,hero,s.face,'side',s.jumpFX,!s.ground,-s.vy,.72))
+  const reacts=s.ground&&Math.abs(s.vx)<20&&(s.grace>0||cheer<1);
+  const pose=reacts&&gazeIdle(s.x-s.camera,s.y,hero,0,1,.72,{
+   yaw:.42,pitch:s.grace>0?.5:-.68,time:s.time,mood:s.grace>0?'worried':'joy',
+   hand:1,arm:s.grace>0?0:loop,wave:true
+  });
+  if(!pose&&!jumpPose(s.x-s.camera,s.y,hero,s.face,'side',s.jumpFX,!s.ground,-s.vy,.72))
    walkingActor(s,s.x,s.y,hero,.72,true,!s.ground);
   cam = prior;
   const pos=pyramid?[1110,343]:[548,320];mietteSecrets.paint(pyramid?"2-3":"3-3",pos[0]-s.camera,pos[1]-27);

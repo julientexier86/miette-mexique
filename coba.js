@@ -250,7 +250,7 @@ window.coba=(()=>{
   const dialog=document.createElement('dialog'),frame=document.createElement('iframe');
   dialog.id='raceDialog';
   frame.title='La Déchirure de Cobá';
-  frame.src='./descente.html?v=97#'+[+campaign,hero,+sound].join(',');
+  frame.src='./descente.html?v=100#'+[+campaign,hero,+sound].join(',');
   dialog.append(frame);document.body.append(dialog);
   window.mietteAudio?.setScene(-1);
   dialog.onclose=()=>{
@@ -351,7 +351,7 @@ window.coba=(()=>{
  }
  function hud(){
   const q=current(),p=count(s.mask),id=track(s.x,s.z).id,view=views[id]||views.south;
-  $('#placeName').textContent='COBÁ';$('#leg').textContent=s.revealed?'02 / 03':'01 / 03';
+  hudText('#placeName', 'COBÁ');hudText('#leg',s.revealed?'02 / 03':'01 / 03');
   let value=p>=2?65:p*24;
   let status=p+' / 3 repères';
   let objective=p>=2?(id==='loop'?view[1]:'Deux repères trouvés · rejoins la chaussée nord'):view[1];
@@ -373,11 +373,11 @@ window.coba=(()=>{
   if(q?.id==='end')objective='B · Lis la carte avec Inès';
   if(q?.id==='fork')objective='B · Consulte le carnet';
   $('#progress').style.width=value+'%';
-  $('.meter').setAttribute('aria-valuenow',String(value));
-  $('#stampcount').textContent=status;
+  hudMeter(String(value));
+  hudText('#stampcount', status);
   const m=s.timer<s.hintEnd?s.hint:objective;
   if($('#mission').textContent!==m)$('#mission').textContent=m;
-  $('#act').dataset.near=String(!!q);$('#actLabel').textContent=q?.name||'AGIR';$('#jumpLabel').textContent='SAUTER';
+  hudFlag('#act','near',String(!!q));hudText('#actLabel',q?.name||'AGIR');hudText('#jumpLabel','SAUTER');
  }
  const py=360;
  function P(x,z,h=0){

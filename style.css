@@ -542,3 +542,13 @@ h2{font-size:clamp(30px,5vw,56px);color:var(--sun)}
 #feathers button:enabled:active{background:#356779}
 #featherHint{margin:0;color:#d9ebec;font-size:13px}
 @media(max-width:670px){#feathers{grid-template-columns:repeat(3,1fr)}}
+
+/* The celebration shares the existing result panel, with no delay before input. */
+#duoWin{pointer-events:none;width:100%;height:auto;max-width:230px;display:block;margin:auto}
+#modal .card:has(#duoWin:not([hidden])){max-height:calc(100dvh - 32px);overflow:auto;touch-action:pan-y}
+@media(min-width:560px){
+ #modal .card:has(#duoWin:not([hidden])){display:grid;grid-template-columns:30% minmax(0,1fr);column-gap:15px;max-width:730px}
+ #duoWin{grid-column:1;grid-row:1/5;align-self:center}
+ #modal .card:has(#duoWin:not([hidden])) h2{font-size:clamp(23px,6dvh,35px);line-height:1.04;margin:6px 0 9px}
+}
+@media(max-width:559px){#duoWin{max-width:min(38vw,23dvh);float:right;margin:0 0 5px 8px}#modal .card-actions{clear:both}}

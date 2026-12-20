@@ -32,7 +32,7 @@ window.mietteEpilogue = (() => {
 
  function reset(count=0){
   s={x:count?cards[count-1].x:84,vx:0,face:1,time:0,cam:0,count,reunion:0,view:count===cards.length?cards.at(-1):null};
-  s.cam=clip(s.x-295,0,840);
+  s.cam=clip(s.x-298,-112,840);
  }
 
  function play(){display('play');hud();}
@@ -101,6 +101,7 @@ window.mietteEpilogue = (() => {
 
  function tick(dt){
   s.time+=dt;
+  window.mietteAudio?.intensity?.(s.count/6+(s.view?.2:0));
   if(s.view){
    if(s.count===cards.length)s.reunion=Math.min(photoTime,s.reunion+dt);
    return;
@@ -111,21 +112,21 @@ window.mietteEpilogue = (() => {
   const before=s.x;
   s.x=clip(s.x+s.vx*dt,65,1740);
   trackStride(s,hero,dt,s.x-before);
-  s.cam=lerp(s.cam,clip(s.x-298,0,840),1-Math.exp(-dt*4));
+  s.cam=lerp(s.cam,clip(s.x-298,-112,840),1-Math.exp(-dt*4));
  }
 
  function hud(){
-  $('#placeName').textContent='HOLBOX';
-  $('#leg').textContent='ÉPILOGUE';
+  hudText('#placeName', 'HOLBOX');
+  hudText('#leg', 'ÉPILOGUE');
   const progress=Math.round(s.count/cards.length*100);
-  $('#progress').style.width=progress+'%';$('.meter').setAttribute('aria-valuenow',progress);
-  $('#stampcount').textContent=s.count+' / '+cards.length+' CARTES';
-  $('#stamps').dataset.urgent='false';
-  $('#actLabel').textContent=s.view?'SUITE':'RENDRE';
-  $('#jumpLabel').textContent=s.view&&s.count<cards.length?'RETOUR':'REVOIR';
+  $('#progress').style.width=progress+'%';hudMeter(progress);
+  hudText('#stampcount', s.count+' / '+cards.length+' CARTES');
+  hudFlag('#stamps','urgent','false');
+  hudText('#actLabel', s.view?'SUITE':'RENDRE');
+  hudText('#jumpLabel', s.view&&s.count<cards.length?'RETOUR':'REVOIR');
   const card=cards[s.count];
   const ready=Boolean(s.view||card&&Math.abs(s.x-card.x)<=57);
-  $('#act').dataset.near=String(ready);
+  hudFlag('#act','near',String(ready));
   const mission=s.view?s.view.line:card?(ready?'B · Rendre ses couleurs à '+card.label:'Prochaine carte · '+card.label):'Les couleurs sont revenues';
   if($('#mission').textContent!==mission)$('#mission').textContent=mission;
  }
@@ -218,7 +219,7 @@ window.mietteEpilogue = (() => {
 
  function paint(){
   box(0,0,W,H,'#185870');
-  if(hasArt(shore))g.drawImage(shore,-s.cam*.16,0,W+143,H);
+  if(hasArt(shore))g.drawImage(shore,-(s.cam+112)*.15,0,W+143,H);
   if(s.view){
    const image=s.view.art;
    box(0,0,W,H,'#1c344b60');

@@ -154,6 +154,20 @@ const mietteAwards=(()=>{
 })();
 mietteAwards.migrate();
 const $=s=>document.querySelector(s), canvas=$('#scene');
+// Shared labels can also change outside the HUD (pause, chapter, retry).
+// Compare with the live value so no invalidation cache is needed.
+function hudText(selector,value){
+ const node=$(selector),text=String(value);
+ if(node.textContent!==text)node.textContent=text;
+}
+function hudFlag(selector,key,value){
+ const data=$(selector).dataset,text=String(value);
+ if(data[key]!==text)data[key]=text;
+}
+function hudMeter(value){
+ const meter=$('.meter'),text=String(value);
+ if(meter.getAttribute?.('aria-valuenow')!==text)meter.setAttribute('aria-valuenow',text);
+}
 let g=canvas.getContext('2d',{alpha:false});
 const W=960,H=540, DEP=150, LANE=63;
 // V77: logical coordinates and 120 Hz physics are unchanged at every render quality.
@@ -570,6 +584,24 @@ function expression(id,focus,t){
  }
  if(!focus.mood)return;
  const m=id?33:35;
+ const intent=focus.mood==='focus',worried=focus.mood==='worried',tired=focus.mood==='tired';
+ if(intent||worried||surprise||tired){
+  for(const [i,x] of eyes.entries()){
+   const d=i?-1:1;
+   const brow=y-(surprise?7:5);
+   ln(x-3*d,brow,x+2.5*d,brow+(intent?2:-2),ink,1.5);
+   if(tired)ln(x-2,y-1,x+2,y,ink,1.5);
+  }
+  if(!surprise){
+   box(52,m-2,12,5,skin);
+   if(tired)dot(58,m,1.9,ink);
+   else{
+    const curve=worried?-1.9:.65;
+    ln(54,m,58,m+curve,ink,1.5);ln(58,m+curve,62,m,ink,1.5);
+   }
+   return;
+  }
+ }
  box(52,m-2,12,5,skin);
  if(surprise){
   dot(58,m,2.7,ink);box(57,m+1,2,1,'#ff8380');
@@ -600,6 +632,76 @@ function greetingArm(id,amount,t,wave){
   ln(hx+1,hy-1,hx+3,hy-4,'#ffb979',2.4);
  }
 }
+// The two wrists share one contact point in screen space. Solve each elbow
+// in the local coordinates of its own sprite so the shorter arm stays bent.
+function meetPalm(id,reach,tx,ty){
+ const x=67,y=50,dx=lerp(5,tx-x,reach),dy=lerp(30,ty-y,reach);
+ const d=clip(Math.hypot(dx,dy),2,30.99);
+ const angle=Math.atan2(dy,dx),ux=Math.cos(angle),uy=Math.sin(angle);
+ const a=(15*15-16*16+d*d)/(2*d),b=Math.sqrt(Math.max(0,225-a*a));
+ const ex=x+a*ux-b*uy,ey=y+a*uy+b*ux,hx=x+d*ux,hy=y+d*uy;
+ g.lineCap='round';
+ for(const [color,width] of [['#8f4637',8],['#ffac70',6]]){
+  ln(x,y,ex,ey,color,width);ln(ex,ey,hx,hy,color,width);
+ }
+ ln(x,y,lerp(x,ex,.55),lerp(y,ey,.55),id?'#f8bc29':'#332d5c',10);
+ dot(hx,hy,4.7,'#ad543c');dot(hx,hy-.5,4,'#ffb979');
+ if(reach>.5)for(let j=-1;j<=1;j++)ln(hx+j*2,hy-2,hx+j*2.35,hy-6+j*j,'#ffb979',1.8);
+}
+
+let celebrationTime=0,resultPose='';
+function duoResult(pose){
+ resultPose=pose;celebrationTime=0;
+ const duet=$('#duoWin');
+ if(duet)duet.hidden=!pose;
+}
+function celebrate(){
+ const panel=$('#duoWin'),ctx=panel?.getContext?.('2d');
+ if(!ctx||!hasArt(idleArt))return;
+ const prev=g;g=ctx;
+ try{
+
+  const retry=resultPose==='retry',salute=!retry&&[1,4,8,10].includes(level);
+  const t=motionOff?(retry?1.95:1.12):celebrationTime;
+  const gold='#ffe395',accent=['#ff9bb5','#83edeb','#ffce8f','#b8ec86','#ffe195','#63eccb','#a5ef99','#ffcf81','#69e7fa','#ffab85','#acb9ff','#fed199'][level];
+  g.clearRect(0,0,320,294);
+  const sky=g.createRadialGradient(160,139,14,160,139,149);
+  sky.addColorStop(0,accent+'65');sky.addColorStop(1,accent+'00');box(0,0,320,294,sky);
+  const hit=retry||salute?0:smooth((t-.36)/.56)*(1-smooth((t-1.23)/.51));
+  const pop=retry||salute?0:clip((t-.92)/.75,0,1);
+  const handY=119-5*Math.sin(Math.PI*hit);
+  for(let id=0;id<2;id++){
+   const hand=id?-1:1,delay=t-id*.12;
+   const lift=retry?0:Math.sin(Math.PI*clip((delay-.61)/.72,0,1))*(id?13:8);
+   const x=160-hand*(60-hit*7),y=269-lift;
+   g.save();g.translate(x,269);g.scale(1,.17);dot(0,0,42-lift*.7,'#10122399');g.restore();
+   const respond=smooth((delay-.36-id*.28)/.32)*(1-smooth((delay-1.6)/.48));
+   const tired=retry&&id===hero&&t<1.24;
+   const mood=retry?(tired?'tired':t<1.24?'worried':'focus'):
+    t<.36?'surprise':t<.84?'focus':t<1.78?'joy':'photo';
+   gazeIdle(x,y,id,0,hand,1.88,{
+    yaw:hand*(t<1.7?.54:.16),time:t,pitch:tired?.8:t<1.7?-.18:-.53,
+    hand:salute?-hand:hand,arm:retry?(id===hero?0:respond):salute?respond:hit,
+    wave:salute,palm:hit?[160-hand*3,handY]:null,mood,
+    nod:hand*(tired?.19:retry?.12*respond:.11*Math.sin(hit*Math.PI)+.035*Math.sin(t*3))
+   });
+  }
+  if(pop>0&&pop<1){
+   g.save();g.globalAlpha=1-pop;
+   for(let j=0;j<12;j++){
+    const a=j*Math.PI/6,r=13+pop*(43+12*(j%3)),dx=Math.cos(a),dy=Math.sin(a);
+    ln(160+dx*r,handY+dy*r,160+dx*(r+10),handY+dy*(r+10),j%2?gold:accent,3);
+   }
+   g.restore();
+  }
+  if(hasArt(castArt)){
+   const fly=smooth(t/1.1);
+   g.save();g.translate(54+106*fly,40+5*Math.sin(t*5));
+   g.rotate(.16*Math.sin(t*4));drawMiettePose(castArt,Math.floor(t*7)%2,52,55,-27,false);g.restore();
+  }
+ }finally{g=prev}
+}
+
 function gazeIdle(px,py,id,body=0,face=1,size=1,focus=null){
  if(!focus||!hasArt(idleArt))return false;
  const k=size*(id?.87:1),w=111*k,h=119*k,wx=w/112,hy=h/128;
@@ -620,7 +722,7 @@ function gazeIdle(px,py,id,body=0,face=1,size=1,focus=null){
   // Remove only the original arm, leaving the jacket and both legs intact.
   g.beginPath();g.rect(-w/2,-h,w,h);
   const dir=focus.hand||1;
-  for(const [i,[x,y]] of [[67,45],[93,45],[93,89],[69,89],[69,69],[66,63],[65,56]].entries()){
+  for(const [i,[x,y]] of [[67,45],[93,45],[93,86],[72,86],[69,69],[66,63],[65,56]].entries()){
    const u=(x-56)*dir*wx,v=(y-128)*hy;
    if(i)g.lineTo(u,v);else g.moveTo(u,v);
   }
@@ -630,7 +732,9 @@ function gazeIdle(px,py,id,body=0,face=1,size=1,focus=null){
  g.restore();
  if(arm){
   g.save();g.scale(wx*(focus.hand||1),hy);g.translate(-56,-128);
-  greetingArm(id,arm,t,focus.wave);g.restore();
+  if(focus.palm)meetPalm(id,arm,56+(focus.palm[0]-px)*(focus.hand||1)/wx,128+(focus.palm[1]-py)/hy);
+  else greetingArm(id,arm,t,focus.wave);
+  g.restore();
  }
  g.translate(pinX,pinY);g.rotate(tilt+(motionOff?0:focus.nod||0));
  g.scale(profile*(side?.94+turn*.06:1-turn*.16),1-(side?.022:.035)*Math.abs(focus.pitch));
@@ -869,17 +973,23 @@ function seriesActor(x,y,z,id,face,pace,air,landing,phase,size=1,fx=null,vertica
   gazeFor(id,rest,watch,...p,size);
  if(jumpPose(...p,id,face,'side',fx,air,vertical,size))return;
  if(!air&&skidPose(...p,id,size,skid))return;
+ if(level===0&&rest&&state.gate>0&&state.falls>0&&mode==='play'){
+  const lead=id===hero;
+  if(gazeIdle(...p,id,0,face,size,{yaw:lead?-.5:.5,pitch:lead?.45:0,
+   mood:state.gate<.3?'focus':lead?'tired':'worried',hand:1,arm:lead?0:.85,
+   nod:lead?.13*state.gate:0}))return;
+ }
  if(gazeIdle(...p,id,0,face,size,focus||(rest?{yaw:0,pitch:0}:null)))return;
  if(run&&!air&&landing<=.03&&runningPose(...p,id,face,'side',phase,size))return;
  if(!hasArt(seriesArt)||!hasArt(idleArt)){actor(x,y,z,id,face,run,air,size);return}
  const k=size*(id?.87:1), s0=Math.sin(phase*Math.PI),stride=run&&!air?s0:0;
- const mode=air?2:landing>.03?3:run?Math.floor(phase)%2:-1;
- const art=mode<0?idleArt:seriesArt,f=mode<0?0:mode;
+ const poseIndex=air?2:landing>.03?3:run?Math.floor(phase)%2:-1;
+ const art=poseIndex<0?idleArt:seriesArt,f=poseIndex<0?0:poseIndex;
  const breath=motionOff?0:Math.sin(clock*3.1+id*.82)*.65;
- const crouch=mode===3?Math.min(.18,landing*.82):0;
+ const crouch=poseIndex===3?Math.min(.18,landing*.82):0;
  const w=111*k*(1+crouch*.18),h=119*k*(1-crouch);
  g.save();g.translate(p[0],p[1]-Math.abs(stride)*2.1*k+breath);
- if(mode>=0)g.scale(face,1);
+ if(poseIndex>=0)g.scale(face,1);
  g.rotate(motionOff?0:stride*.031+(air?.046*face:0));
  g.imageSmoothingEnabled=true;g.drawImage(art,f*112,id*128,112,128,-w*.5,-h,w,h);g.restore();
 }
@@ -1275,16 +1385,31 @@ function trackStride(s,id,dt,dx,dy=0){
  step.moving=distance>dt*22;
  if(step.moving)step.phase=stepPhase(step.phase,distance);
 }
-function relayActor(s,i,y,id){
+// A moving teammate keeps the running pose. At rest the two lanes exchange
+// a signal, then the helper points at the other player until the assist ends.
+function relayActor(s,i,y,id,help=false,urgent=false){
  const age=s.time-(s.relayAt??-10),active=i===s.active;
- if(!motionOff&&age<1.25&&(!active||!s.steps?.[id]?.moving)){
+ const resting=!active||!s.steps?.[id]?.moving;
+ const hand=s.x[1-i]<s.x[i]?-1:1;
+ if(resting&&(help||urgent||s.time<(s.cheerUntil||0))){
+  const joy=s.time<(s.cheerUntil||0);
+  const mood=joy?'joy':urgent?'worried':'focus';
+  if(gazeIdle(...P(s.x[i],y,0),id,0,hand,.69,{
+   yaw:hand*.5,pitch:i?-.56:.55,arm:active&&!joy?0:1,hand,wave:joy||urgent,
+   mood,time:s.time,nod:motionOff?0:.065*Math.sin(s.time*(urgent?11:5))
+  }))return;
+ }
+ if(!motionOff&&age<1.25&&resting){
   const beat=age-(active?.32:0);
   const cue=smooth(beat/.22)*(1-smooth((beat-.5)/.35));
-  const dx=s.x[1-i]-s.x[i],hand=dx<0?-1:1;
+
   if(cue>0&&gazeIdle(...P(s.x[i],y,0),id,0,hand,.69,{
    yaw:hand*.45,pitch:i?-.65:.65,arm:cue,hand,wave:true,nod:.11*cue*hand,mood:'joy'
   }))return;
  }
+ if(!active&&gazeIdle(...P(s.x[i],y,0),id,0,hand,.69,{
+  yaw:.76*hand,side:Math.abs(s.x[1-i]-s.x[i])>70,pitch:i?-.85:.85,time:s.time
+ }))return;
  walkingActor(s,s.x[i],y,id,.69,active);
 }
 function walkingActor(s,x,y,id,size,active=true,air=false){
@@ -1399,7 +1524,9 @@ function drawMarketBird(u){
    g.restore();
   }
  }else{
-  seriesBird(u.bird,u.bY,LANE+17,.91,m.cut>=0&&u.time-m.cut<.29?-1:1);
+  const startled=!motionOff&&u.stumble>0;
+  const flutter=startled?Math.sin(u.stumble/.65*Math.PI):0;
+  seriesBird(u.bird-20*flutter,u.bY-35*flutter,LANE+17,.91,startled||m.cut>=0&&u.time-m.cut<.29?-1:1);
   const [x,y]=P(u.bird,u.bY,LANE+17);
   wingCue(x,y,Math.hypot(u.bird-u.x,(u.bY-u.y)*.65),m.depart>=0&&u.time-m.depart<.30||m.cut>=0&&u.time-m.cut<.30);
  }
@@ -1761,7 +1888,7 @@ function useRoofLife(){
   return;
  }
  gameCheckpoint.clear('toits');
- display('screen');update(true);
+ display('screen');duoResult('retry');update(true);
  panel('VALLADOLID · 0 VIE','Plus de vies !',
   'Tu as utilisé tes dix vies. Repars du premier toit avec un score à zéro et dix nouvelles vies.',
   'Repartir de zéro',()=>start(hero),'Retour à l’accueil',menu);
@@ -1769,7 +1896,7 @@ function useRoofLife(){
 }
 function recover(){
  const c=CP[state.cp];state.x=c.x;state.y=R[c.i][2];state.floor=[R[c.i],false,c.i];state.v=0;state.vx=0;state.grounded=true;
- state.aw=A.map(()=>-1);state.coyote=0;state.buffer=0;state.fX=c.x-46;state.fY=state.y;state.drop=0;state.face=1;state.jumpFX=makeJumpFX();state.skid=makeSkidFX();state.stumble=0;state.padAir=false;state.hazardContact=null;
+ state.aw=A.map(()=>-1);state.coyote=0;state.buffer=0;state.fX=c.x-46;state.fY=state.y;state.paceF=0;state.land=0;state.drop=0;state.face=1;state.jumpFX=makeJumpFX();state.skid=makeSkidFX();state.stumble=0;state.padAir=false;state.hazardContact=null;
  if(state.cp===0){state.market=marketState();state.upper=false;state.low=false;state.cutUntil=0}
  state.bird=Math.min(finish+12,c.x+185);state.bY=state.y-132;state.sighting=0;state.gate=.75;cam=state.x-198;zoom=motionOff?1:1.04;hint('Retour au fanion · on repart !',2.1);
 }
@@ -1817,6 +1944,7 @@ function tick(dt){
  const response=held.brake&&auto?18+10*ramp:u.grounded?15+4*ramp:7;
  u.vx+=(speed-u.vx)*Math.min(1,response*dt);
  if(Math.abs(u.vx)>25)u.face=Math.sign(u.vx);
+ window.mietteAudio?.intensity?.(Math.abs(u.vx)/430+(u.grounded?0:.19));
  const prevX=u.x;u.x=clip(u.x+u.vx*dt,16,finish+60);
  const ps=track();
  u.land=Math.max(0,u.land-dt);advanceJumpFX(u.jumpFX,dt);if(u.grounded)u.gait=stepPhase(u.gait,u.x-prevX);
@@ -1923,7 +2051,10 @@ function display(m,arrivalId=level){
  if(m==='play'&&window.mietteFree)window.mietteChapters?.entered?.(level);
  window.mietteArrival?.change(m,mode,arrivalId);
  if(m==='play'&&mietteSave.getItem('miette-personnage-v1')!==String(hero))mietteSave.setItem('miette-personnage-v1',String(hero));
- mode=m;mietteSecrets.reset();last=0;debt=0;cinemaDelta=0;drawAt=-Infinity;hudAt=-Infinity;resetRenderStats();queueFrame();const quality=$('#quality');if(quality)quality.hidden=m==='play'||m==='prologue';nextWings=clock+.33;wingsUntil=0;mietteGaze=[newGaze(),newGaze()];window.mietteAudio?.setScene(m==='play'?([0,1,2,7,6,8,7,6,9,6,10,10][level]):m==='pause'||m==='prologue'?-1:11);clear();$('#menu').hidden=m!=='menu';const journal=$('#chapterJournal');if(journal)journal.hidden=m!=='chapters';const cover=$('#cobaHome');if(cover)cover.hidden=m!=='coba-home';$('#modal').hidden=!['pause','win','screen'].includes(m);
+ mode=m;mietteSecrets.reset();last=0;debt=0;cinemaDelta=0;drawAt=-Infinity;hudAt=-Infinity;resetRenderStats();queueFrame();const quality=$('#quality');if(quality)quality.hidden=m==='play'||m==='prologue';nextWings=clock+.33;wingsUntil=0;mietteGaze=[newGaze(),newGaze()];
+ const region=arrivalId===12?12:[0,1,2,7,6,8,7,6,9,6,10,13][level];
+ const sceneMusic=m==='pause'||m==='prologue'?-1:['play','screen','win'].includes(m)?region:11;
+ window.mietteAudio?.setScene(sceneMusic);clear();$('#menu').hidden=m!=='menu';const journal=$('#chapterJournal');if(journal)journal.hidden=m!=='chapters';const cover=$('#cobaHome');if(cover)cover.hidden=m!=='coba-home';$('#modal').hidden=!['pause','win','screen'].includes(m);
  $('#storyCue').hidden=true;const nextChapter=$('#cobaNext');if(nextChapter)nextChapter.hidden=true;const tulumNext=$('#tulumNext');if(tulumNext)tulumNext.hidden=true;const bacalarNext=$('#bacalarNext');if(bacalarNext)bacalarNext.hidden=true;const bacalarContinue=$('#bacalarContinue');if(bacalarContinue)bacalarContinue.hidden=true;const finaleNext=$('#chapterFinaleNext');if(finaleNext)finaleNext.hidden=true;const reefNext=$('#reefNext');if(reefNext)reefNext.hidden=true;
  $('#templeGuide').hidden=true;$('#templeFinal').hidden=true;
  const parkourWin=$('#parkourWin');if(parkourWin)parkourWin.hidden=true;
@@ -1942,6 +2073,7 @@ function display(m,arrivalId=level){
  if($('#act'))$('#act').hidden=level<2;
  if($('#camera'))$('#camera').hidden=level!==2||m!=='play';
  $('#app').dataset.level=level;
+ duoResult(m==='win'?'win':'');
  if(m!=='prologue')$('#scene').setAttribute('aria-label',['Les toits de Valladolid','Le cénote Zací','Le parvis de Chichén Itzá','Les pistes de Cobá','La crique de Tulum','La lagune de Bacalar','Les terrasses de Nohoch Mul','Les pontons de Tulum','Le récif de Puerto Morelos','Le port de Puerto Morelos','La lagune et la tour de Holbox','Les cartes rendues à Holbox'][level]);
  if($('#chichenMap'))$('#chichenMap').hidden=level!==2||m!=='play';
  if(level!==2){
@@ -1999,8 +2131,10 @@ function start(h){
 }
 function panel(label,title,text,first,action,second,action2){
  $('#panelLabel').textContent=label;$('#panelTitle').textContent=title;$('#panelText').textContent=text;
- $('#primary').textContent=first;$('#primary').onclick=action;
- $('#secondary').textContent=second;$('#secondary').hidden=!second;$('#secondary').onclick=action2||null;
+ // A browser click carries a PointerEvent. Start functions accept an optional
+ // checkpoint, so only explicit closures may supply that argument.
+ $('#primary').textContent=first;$('#primary').onclick=()=>action();
+ $('#secondary').textContent=second;$('#secondary').hidden=!second;$('#secondary').onclick=action2?()=>action2():null;
 }
 const CAMPAIGN_KEY='miette-chapter-one-v1';
 const campaignSteps=[
@@ -2079,7 +2213,7 @@ function openParkour(){
  const shell=document.createElement('dialog'),frame=document.createElement('iframe');
  shell.id='raceDialog';
  frame.title='Valladolid · Le vol des clochers';
- frame.src='./parkour.html?v=97#'+[+hero,+sound,mode].join(',');
+ frame.src='./parkour.html?v=100#'+[+hero,+sound,mode].join(',');
  shell.append(frame);document.body.append(shell);
  window.mietteAudio?.setScene(-1);
  shell.onclose=()=>{
@@ -2188,7 +2322,7 @@ function prepareOffline(){
    clearTimeout(timer);
    if(data.build!==build){show('Mise à jour prête. Ferme et rouvre le jeu.');return}
    if(data.assetError){fail(data.assetError);return}
-   if(data.complete)show('Jeu et sons disponibles hors ligne sur cet appareil. · '+data.total+'/'+data.total);
+   if(data.complete)show('V'+build+' · Jeu et sons disponibles hors ligne · '+data.total+'/'+data.total);
    else fail('Fichiers manquants · '+data.missing.length+' · '+data.missing[0]);
   };
   worker.postMessage(repair?'offline-repair':'offline-status',[channel.port2]);
@@ -2238,6 +2372,7 @@ function frame(ts){
  const started=now();
  const elapsed=last?Math.max(0,ts-last):0;
  const dt=clip(elapsed/1000,0,.052);last=ts;
+ if(resultPose)celebrationTime+=dt;
  const initialMode=mode;
  if(mode==='play'||mode==='screen'||mode==='prologue'){
   debt+=dt;
@@ -2254,11 +2389,12 @@ function frame(ts){
    if(mode==='prologue'){window.miettePrologue.frame(cinemaDelta);cinemaDelta=0}
    else{
     if(level===1)window.zaci.paint();else if(level===2)window.chichen.paint();else if(level===3)window.coba.paint();else if(level===4)window.tulum.paint();else if(level===5)window.bacalar.paint();else if(level===11)window.mietteEpilogue.paint();else if(level===10)window.holbox.paint();else if(level===9)window.puertoFinale.paint();else if(level===8)window.mietteReef.paint();else if(level>=6)window.chapterFinales.paint();else paint();
+    if(resultPose)celebrate();
     if(ts>=hudAt){hudAt=ts+100;update()}
    }
   }
  }
  if(mode==='play'&&elapsed>0)sampleRender(elapsed,now()-started);
- if(!['menu','coba-home','chapters'].includes(mode))queueFrame();
+ if(!['menu','coba-home','chapters','pause'].includes(mode))queueFrame();
 }
 queueFrame();

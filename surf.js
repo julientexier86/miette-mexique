@@ -28,8 +28,8 @@ function music(){
  const a=$('#score');
  if(sound&&active()){
   try{ctx??=new (window.AudioContext||window.webkitAudioContext)();ctx.resume().catch(()=>{})}catch{}
-  a.volume=.34;a.play().catch(()=>{});
- }else a.pause();
+  if(!window.mietteAudio?.ride(ctx,6)){a.volume=.34;a.play().catch(()=>{});}
+ }else {a.pause();window.mietteAudio?.ride(ctx,-1)}
  $('#music').textContent=sound?'♪ Son':'Son off';
 }
 function tone(hz,len=.19){
@@ -44,7 +44,7 @@ function clear(){
  for(const b of ['dive','trick'])$('#'+b).classList.remove('down');
 }
 function show(next){
- cancelAnimationFrame(raf);clear();mode=next;last=0;music();
+ cancelAnimationFrame(raf);clear();mode=next;last=0;nextDraw=0;music();
  $('#veil').hidden=active();$('#pad').hidden=$('#pause').hidden=!active();
  $('#leave').hidden=active()||!window.frameElement;
  if(active()){paint();raf=requestAnimationFrame(frame);return}
@@ -333,12 +333,17 @@ function paint(){
   const button=$('#'+id);if(button.textContent!==title)button.textContent=title;
  }
 }
+let nextDraw=0;
 function frame(time){
+ if(sound&&s)window.mietteAudio?.intensity(mode==='wait'?.05:s.air>0?1:s.distance>s.w.open&&s.distance<s.w.close?.83:.35);
  if(!active())return;
  const dt=last?min(.1,(time-last)/1000):0;last=time;
  const n=Math.ceil(dt*120);
  for(let i=0;i<n;i++)step(dt/n);
- paint();
+ if(time>=nextDraw-1){
+   nextDraw=Math.max(nextDraw+1000/60,time+1000/60-1);
+   paint();
+  }
  if(active())raf=requestAnimationFrame(frame);
 }
 

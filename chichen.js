@@ -565,6 +565,7 @@ window.chichen=(()=>{
   return smooth((s.z-162)/234)*(1-smooth((Math.abs(s.x-529)-112)/305));
  }
  function tick(dt){
+  window.mietteAudio?.intensity?.(s.duel?.74+.08*s.relays:s.vault?.46:s.aim?.53:.1);
   followYaw(dt);approachLens(dt);
   s.t+=dt;
   storyLocations();updateStory();

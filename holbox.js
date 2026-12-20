@@ -61,7 +61,7 @@ window.holbox = (() => {
   const story = [
    'Miette survole la passe. Suis les balises dans l’ordre et confirme chaque symbole visible avec B. Appuie sur A sur une vague dorée pour décoller et dissiper la brume à la réception.',
    'Deux éclats suffisent à réparer la lentille. Sur une spirale turquoise, appuie sur A pour glisser sur les racines. Ralentis près des reflets et prends les éclats avec B.',
-   'Inès remet la lentille en place. Vise chaque couleur au joystick, ouvre le volet avec A et reste stable. Fixe la couleur avec B dès que le cercle devient doré. Trois accords parfaits révèlent une constellation.'
+   'Inès remet la lentille en place. Vise chaque couleur au joystick, ouvre le volet avec A et reste stable. Fixe la couleur avec B dès que le cercle devient doré. Pour l’or, fixe les trois couleurs en 30 s dès le premier mouvement ou l’ouverture du volet. Trois accords parfaits révèlent une constellation.'
   ];
   panel('HOLBOX · NIVEAU '+stage+' / 3',titles[stage-1],story[stage-1],
    saved?'Reprendre': ['Embarquer','Entrer dans la mangrove','Allumer la lanterne'][stage-1],()=>start(saved),'Retour au chapitre',back);
@@ -129,8 +129,9 @@ window.holbox = (() => {
  }
 
  function finish() {
-  const tier=stage===2&&s.marks.length===3?3:stage===3?s.time<=30?3:s.time<=60?2:1:s.recoveries===0&&stage===1?3:s.recoveries<=2?2:1;
-  mietteAwards.earn("6-"+stage,s.resumed&&stage!==2?1:tier,s.resumed?null:s.time);
+  const elapsed=s.time-(s.clockStart??0);
+  const tier=stage===2&&s.marks.length===3?3:stage===3?elapsed<=30?3:elapsed<=60?2:1:s.recoveries===0&&stage===1?3:s.recoveries<=2?2:1;
+  mietteAwards.earn("6-"+stage,s.resumed&&stage!==2?1:tier,s.resumed?null:elapsed);
   try { mietteSave.setItem(keys[stage-1],'done'); } catch {}
   gameCheckpoint.clear('holbox-'+stage);
   // Commit the result before the skippable scene. Its clock never counts towards the medal.
@@ -206,6 +207,7 @@ window.holbox = (() => {
   if(s.finale!=null){s.finale=0;return;}
   if(stage===3){
    if(s.exposed>s.time)return;
+   s.clockStart??=s.time;
    s.exposed=s.time+3.4;s.hold=0;
    playTone(278,.18,'triangle',.056);
    return;
@@ -237,12 +239,13 @@ window.holbox = (() => {
    return;
   }
   s.time+=dt;
-  window.mietteAudio?.intensity?.(Math.min(1,s.marks.length*.24+(s.turbo>0?.36:0)+(s.contact>0?.28:0)));
+  window.mietteAudio?.intensity?.(s.lift||s.shield?1:s.marks.length*.24+(s.turbo>0?.36:0)+(s.contact>0?.28:0)+(s.exposed>s.time?.32:0));
   const x=clip(joyX+Number(held.right)-Number(held.left),-1,1);
   const y=clip(joyY+Number(held.brake)-Number(Boolean(held.away)),-1,1);
   const length=Math.max(1,Math.hypot(x,y));
   if(stage===3){
    mietteSecrets.observe("6-3",dt,Math.hypot(s.x-480,s.y-215)<28&&s.exposed<=s.time,Math.hypot(x,y)<.18);
+   if(Math.hypot(x,y)>.1)s.clockStart??=s.time-dt;
    s.x=clip(s.x+x*254/length*dt,240,725);
    s.y=clip(s.y+y*234/length*dt,128,386);
    const target=activeStar();
@@ -307,29 +310,31 @@ window.holbox = (() => {
   const total=stage===2?2:3;
   const progress=(mode==='win'||s.finale!=null)?100:Math.min(96,s.marks.length*100/total);
   const open=stage===3&&s.exposed>s.time;
-  $('#placeName').textContent='HOLBOX';
-  $('#leg').textContent='0'+stage+' / 03';
+  hudText('#placeName', 'HOLBOX');
+  hudText('#leg', '0'+stage+' / 03');
   $('#progress').style.width=progress+'%';
-  $('.meter').setAttribute('aria-valuenow',String(Math.round(progress)));
-  $('#stamps').dataset.urgent='false';
+  hudMeter(String(Math.round(progress)));
+  hudFlag('#stamps','urgent','false');
   const unit=['BALISES','ÉCLATS','COULEURS'][stage-1];
-  const count=s.marks.length+' / '+(stage===2&&s.marks.length===3?3:total)+' '+unit;
+  const elapsed=s.time-(s.clockStart??s.time);
+  const gold=stage===3&&!s.resumed&&s.finale==null&&elapsed<30?' · OR '+Math.ceil(30-elapsed)+' s':'';
+  const count=s.marks.length+' / '+(stage===2&&s.marks.length===3?3:total)+' '+unit+gold;
   if($('#stampcount').textContent!==count)$('#stampcount').textContent=count;
   if(s.finale!=null){
-   $('#jumpLabel').textContent='REVOIR';
-   $('#actLabel').textContent='SUITE';
-   $('#act').dataset.near='true';
+   hudText('#jumpLabel', 'REVOIR');
+   hudText('#actLabel', 'SUITE');
+   hudFlag('#act','near','true');
    const line='Les trois couleurs illuminent la baie.';
    if($('#mission').textContent!==line)$('#mission').textContent=line;
    return;
   }
   const pad=launchPoint();
-  $('#jumpLabel').textContent=stage===3?'VOLET':pad?(stage===1?'SAUT':'GLISSE'):'PAGAIE';
-  $('#actLabel').textContent=stage===3?'FIXER':stage===1?'CONFIRMER':'PRENDRE';
+  hudText('#jumpLabel', stage===3?'VOLET':pad?(stage===1?'SAUT':'GLISSE'):'PAGAIE');
+  hudText('#actLabel', stage===3?'FIXER':stage===1?'CONFIRMER':'PRENDRE');
   const ready=stage===3?open&&target&&s.hold>=target.hold:stage===1?
    target?!s.lift&&near(target,52)&&!fog(target):near(dock,61):
    (Math.hypot(s.vx,s.vy)<=79&&mirrors.some(p=>near(p,52)&&!s.marks.includes(p)))||near(dock,61);
-  $('#act').dataset.near=String(Boolean(ready));
+  hudFlag('#act','near',String(Boolean(ready)));
   let mission = stage===3 ? (target ? target.label+' · '+(ready?'B pour fixer':open?'stabilise le halo':'A pour ouvrir le volet') : 'Les couleurs sont revenues') :
    stage===1 ? (target?'Prochaine balise · '+target.icon+' '+target.label:'Rejoins le débarcadère') :
     s.marks.length===3?'Rejoins le débarcadère':s.marks.length===2?'Rejoins le débarcadère ou explore le dernier reflet':'Cherche deux reflets entre les racines';

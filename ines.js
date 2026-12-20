@@ -63,7 +63,8 @@ window.mietteInes=(()=>{
   const lean=movement*.105+sway-look*.014,breath=motionOff?0:Math.sin(t*2.35)*.7;
   g.save();g.translate(76,89+bob);g.rotate(lean);g.translate(-76,-89);
   g.save();g.translate(0,breath);patch(parts.body);g.restore();
-  g.save();g.translate(77,47+breath);g.rotate(-lean*.48+look*.17+(motionOff?0:Math.sin(t*2.12)*.015));
+  const nod=opt.speaking&&!motionOff?.10*Math.sin(10*t)*smooth((t-.8)/.5)*(1-smooth((t-2.45)/.62)):0;
+  g.save();g.translate(77,47+breath);g.rotate(nod-lean*.48+look*.17+(motionOff?0:Math.sin(t*2.12)*.015));
   g.translate(-77,-47);patch(parts.head);g.restore();g.restore();
   g.restore();return true;
  }

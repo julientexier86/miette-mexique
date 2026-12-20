@@ -5,48 +5,76 @@ window.mietteAudio=(()=>{
  const loopSeconds={7:24,8:24,9:24,10:24,0:18,1:19,2:20,5:18,6:16};
  let ac, master, scene=-1, enabled=false, ducked=false, live=null, loading=new Map(), readyAudio=[];
  // Music and environmental loops are mixed independently.
- const scores={0:'toits',1:'cenote',2:'jungle',5:'cenote',6:'cote',7:'jungle',8:'lagune',9:'cenote',10:'brume',11:'toits',12:'rapides'};
+ const scores={0:'toits',1:'cenote',2:'jungle',5:'cenote',6:'cote',7:'jungle',8:'lagune',9:'cenote',10:'brume',11:'toits',12:'rapides',13:'retour'};
  for(const name of Object.values(scores))files[name]='musique-'+name+'.m4a';
- // A second drum track starts on the same downbeat as the regional theme.
- let tension=0;
+ // Start the theme, accompaniment and rhythm on one clock. If a slow
+ // decoder delivers the accompaniment late, join at the current beat.
+ const tempo={toits:120,cenote:72,jungle:96,cote:108,lagune:90,brume:80,rapides:150,retour:80};
+ for(const name of Object.keys(tempo))files['elan-'+name]='elan-'+name+'.m4a';
+ let music=null,tension=0;
+ function musicLevel(){return ducked?.14:scene===11?.44:scene===12?.62:.57}
+ function harmony(){return ducked?0:Math.min(1,tension*1.35)*.59}
+ function rhythm(){return ducked||scene===13?0:Math.max(0,(tension-.38)/.62)*.39}
+ function mix(){
+  if(!music)return;
+  glide(music.gain.gain,musicLevel()*(1-.12*tension),.24);
+  if(music.layer)glide(music.layer.gain.gain,harmony(),.28);
+  if(music.drums)glide(music.drums.gain.gain,rhythm(),.21);
+ }
  function intensity(value){
+  if(!Number.isFinite(value))return;
   const v=Math.max(0,Math.min(1,value));
-  if(Math.abs(v-tension)<.03&&v!==0||v===tension)return;
-  tension=v;
-  if(music?.drums)glide(music.drums.gain.gain,ducked?0:v*.48,.24);
+  if(v===tension||(v!==0&&v!==1&&Math.abs(v-tension)<.045))return;
+  tension=v;mix();
  }
- function percussion(name){
-  const bpm={rapides:150,jungle:96,cote:108,brume:80}[name];
-  if(!bpm)return null;
-  const size=Math.round(ac.sampleRate*240/bpm),buffer=ac.createBuffer(1,size,ac.sampleRate),data=buffer.getChannelData(0);
-  for(let j=0;j<16;j++){
-   const start=Math.floor(j*size/16);
-   for(let i=0;i<ac.sampleRate*.18;i++){
-    const t=i/ac.sampleRate;
-    const bass=j%4===0||j===11?.62*Math.sin(Math.PI*2*(108*t+1.6*(1-Math.exp(-t*40))))*Math.exp(-20*t):0;
-    const wood=j%4===2?.32*Math.sin(2*Math.PI*340*t)*Math.exp(-36*t):0;
-    data[(start+i)%size]+=bass+wood+(Math.random()-.5)*.16*Math.exp(-t*68);
+ function loop(buffer,period,when,offset=0){
+  const source=ac.createBufferSource(),gain=ac.createGain();
+  source.buffer=buffer;source.loop=true;
+  source.loopEnd=Math.min(buffer.duration||period,period);
+  gain.gain.value=0;source.connect(gain);gain.connect(master);
+  source.onended=()=>{source.disconnect();gain.disconnect()};
+  source.start(when,offset%source.loopEnd);
+  return {source,gain};
+ }
+ // A single bar repeats under eight bars of harmony. Reuse it on resumes.
+ const kits=new Map();
+ function percussion(name,when){
+  if(name==='retour')return null;
+  const duration=240/tempo[name];
+  if(!kits.has(name)){
+   const size=Math.round(ac.sampleRate*duration),buffer=ac.createBuffer(1,size,ac.sampleRate),data=buffer.getChannelData(0);
+   for(let j=0;j<16;j++){
+    const start=Math.floor(j*size/16);
+    for(let i=0;i<ac.sampleRate*.18;i++){
+     const t=i/ac.sampleRate;
+     const bass=j%4===0||j===11?.62*Math.sin(Math.PI*2*(108*t+1.6*(1-Math.exp(-t*40))))*Math.exp(-20*t):0;
+     const wood=j%4===2?.32*Math.sin(2*Math.PI*340*t)*Math.exp(-36*t):0;
+     data[(start+i)%size]+=bass+wood+(Math.random()-.5)*.16*Math.exp(-t*68);
+    }
    }
+   kits.set(name,buffer);
   }
-  const source=ac.createBufferSource(),gain=ac.createGain();
-  source.buffer=buffer;source.loop=true;source.connect(gain);gain.connect(master);
-  gain.gain.value=ducked?0:tension*.48;
-  source.onended=()=>{source.disconnect();gain.disconnect()};
-  return {source,gain}
+  return loop(kits.get(name),duration,when);
  }
- let music=null;
- function musicLevel(){return ducked?.14:scene===11?.44:scene===12?.64:.58}
  function score(index){
-  const name=scores[index];
-  if(music&&music.name===name){glide(music.gain.gain,musicLevel());return}
-  if(music){fadeOut(music.drums);fadeOut(music);music=null}
-  const buffer=readyAudio[name];
+  const name=scores[index],buffer=readyAudio[name],layer=readyAudio['elan-'+name];
+  if(music&&music.name!==name){
+   // During a scene change let the previous melody finish fading under
+   // the new one. Pause and mute always silence every layer immediately.
+   if(name&&!buffer&&loading.has(name))return;
+   fadeOut(music.drums);fadeOut(music.layer);fadeOut(music);music=null;
+  }
   if(!name||!buffer)return;
-  const source=ac.createBufferSource(),gain=ac.createGain();
-  source.buffer=buffer;source.loop=true;gain.gain.value=0;
-  source.connect(gain);gain.connect(master);
-  source.onended=()=>{source.disconnect();gain.disconnect()};
-  const drums=percussion(name),when=ac.currentTime+.025;music={name,source,gain,drums};source.start(when);drums?.source.start(when);glide(gain.gain,musicLevel(),.10);
+  const period=1920/tempo[name];
+  if(!music){
+   const when=ac.currentTime+.045;
+   music={name,when,...loop(buffer,period,when),drums:percussion(name,when)};
+  }
+  if(!music.layer&&layer){
+   const when=Math.max(ac.currentTime+.015,music.when);
+   music.layer=loop(layer,period,when,when-music.when);
+  }
+  mix();
  }
  function status(){
   const button=document.querySelector('#mute');if(!button)return;
@@ -56,7 +84,7 @@ window.mietteAudio=(()=>{
   button.setAttribute('aria-pressed',String(!!ok));button.setAttribute('aria-label',label);button.title=label;
  }
  function gesture(e){
-  if(e.target?.closest?.('#mute')||document.hidden)return;
+  if(document.getElementById?.('score')||e.target?.closest?.('#mute')||document.hidden)return;
   if(enabled){
    // A closed context cannot resume. Recreate it inside a user gesture.
    if(!ac||ac.state==='closed')toggle(true);
@@ -110,23 +138,27 @@ window.mietteAudio=(()=>{
     readyAudio[index]=await decode(await r.arrayBuffer());
     refresh();
    }catch{/* Play remains available with game tones and the visible wing cue. */}
-   finally{loading.delete(index)}
+   finally{loading.delete(index);if(!readyAudio[index])refresh()}
   })();
   loading.set(index,task);
  }
- function preloadScene(){
+ function preloadScene(){prepare(scene)}
+ function prepare(scene){
   if(!enabled||!ac||document.hidden||scene<0)return;
-  preload(scores[scene]);preload(scene===12?8:scene);if(scene===1)preload(4);
+  const theme=scores[scene];
+  preload(theme);preload(ambience(scene));if(scene===1)preload(4);
+  if(theme&&scene!==11)preload('elan-'+theme);
  }
  function fadeOut(voice){
   if(!voice)return;
   glide(voice.gain.gain,0,.12);
   voice.source.stop(ac.currentTime+.55);
  }
+ function ambience(id){return id===12?8:id===13?10:id}
  function refresh(){
   status();if(!ac)return;
   const current=enabled&&!document.hidden&&scene>=0&&ac.state==='running'?scene:-1;
-  score(current);const want=current===12?8:current;
+  score(current);const want=ambience(current);
   if(live?.scene===want)return;
   if(live){fadeOut(live);live=null}
   const buffer=readyAudio[want];
@@ -193,11 +225,21 @@ window.mietteAudio=(()=>{
   glide(foam.filter.frequency,air?330:390+speed*2050);
   glide(foam.gain.gain,air?.033:.022+.085*speed)
  }
- function setScene(index){intensity(0);rush(0);scene=index;refresh();wake()}
+ function setScene(index){
+  intensity(0);rush(0);scene=index;preloadScene();refresh();wake();
+ }
+ // Independent rides reuse their own context for both effects and music.
+ function ride(context,index){
+  if(!context)return false;
+  if(!ac){
+   ac=context;master=ac.createGain();master.gain.value=.78;master.connect(ac.destination);
+   ac.onstatechange=refresh;
+  }
+  enabled=index>=0;setScene(index);return true;
+ }
  function duck(on){
   if(ducked===on)return;ducked=on;
-  if(music?.drums)glide(music.drums.gain.gain,on?0:tension*.48);
-  if(music)glide(music.gain.gain,musicLevel());
+  mix();
   if(live)glide(live.gain.gain,bedLevel(live.scene),.18);
  }
  function tone(freq,len=.13,kind='triangle',vol=.12,delay=0){
@@ -247,5 +289,5 @@ window.mietteAudio=(()=>{
    },950);
   }).catch(()=>{clearTimeout(stalled);report.textContent='Lecture impossible. Touche « Tester le son » pour réessayer.'});
  }
- return {diagnostic,intensity,toggle,setScene,duck,tone,splash,rush,effect,running:()=>enabled&&ac?.state==="running"};
+ return {prepare,ride,diagnostic,intensity,toggle,setScene,duck,tone,splash,rush,effect,running:()=>enabled&&ac?.state==="running"};
 })();

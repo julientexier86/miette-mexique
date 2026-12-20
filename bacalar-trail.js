@@ -53,7 +53,7 @@ window.bacalarTrail = (() => {
     saved ? 'Reprendre les chenaux' : 'Suivre la carte', () => start(saved), 'Retour au chapitre', back);
   } else {
    panel('BACALAR · NIVEAU 3 / 3', 'Les Archives du fort',
-    'Le registre du Collectionneur est à l’autre bout du fort. Clara prend la galerie haute et Camille passe au niveau de la cour. Chacun doit ouvrir la grille de l’autre.\n\nA passe d’un personnage à l’autre. B actionne les leviers. Avance de renfoncement en renfoncement pour éviter les lanternes.',
+    'Le registre du Collectionneur est à l’autre bout du fort. Clara prend la galerie haute et Camille passe au niveau de la cour. Chacun doit ouvrir la grille de l’autre.\n\nB actionne un levier. Passe le relais avec A depuis ce levier pour couper la lanterne de l’autre pendant 4 s. Une fois par levier. A fonctionne aussi dans les alcôves.',
     saved ? 'Reprendre les Archives' : 'Entrer dans le fort', () => start(saved), 'Retour au chapitre', back);
   }
   hud();
@@ -67,7 +67,7 @@ window.bacalarTrail = (() => {
  function reset() {
   s = stage === 2 ? { x: 125, y: 310, camera: 0, time: 0, pass: 0, brace: 0, wait: 0, slips: 0, note: '', until: 0 } :
    { x: [112, 112], shelter: [112, 112], active: 0, switches: [false, false], time: 0,
-    safeUntil: 0, alerts: 0, note: '', until: 0 };
+    coverUntil:0, coverUsed:[false,false], safeUntil: 0, alerts: 0, note: '', until: 0 };
  }
 
  function start(saved = null) {
@@ -171,6 +171,13 @@ window.bacalarTrail = (() => {
    say('Rejoins une alcôve sombre pour passer le relais.');
    return;
   }
+  const i=s.active;
+  const help=s.switches[i]&&!s.coverUsed[i]&&Math.abs(s.x[i]-(i?467:262))<34;
+  s.coverUntil=0;
+  if(help){
+   s.coverUsed[i]=true;s.coverUntil=s.time+4;
+   playTone(659,.22,'sine',.065);playTone(880,.29,'sine',.05,.11);
+  }
   s.active = 1 - s.active;
   s.relayAt=s.time;
   say(s.active === 0 ? 'Clara · galerie haute' : 'Camille · cour basse', 1);
@@ -185,6 +192,8 @@ window.bacalarTrail = (() => {
 
  function tick(dt, x, y) {
   s.time += dt;
+  window.mietteAudio?.intensity?.(stage===2?(s.brace>s.time?.8:.16+s.pass*.14):
+   s.time<s.coverUntil?.31:sheltered(s.x[s.active])?.09:1-Math.min(.76,Math.abs(beam(s.active)-s.x[s.active])/200));
   if (stage === 2) {
    const gate = locks[s.pass];
    if (!gate) return;
@@ -211,7 +220,7 @@ window.bacalarTrail = (() => {
   trackStride(s,1-i,dt,position-before);
   const alcove = covers.find(cover => Math.abs(position - cover) < 21);
   if (alcove) s.shelter[i] = alcove;
-  if (s.time >= s.safeUntil && position > 312 && position < 838 && !sheltered(position) && Math.abs(beam(i) - position) < 34) {
+  if (s.time >= s.coverUntil && s.time >= s.safeUntil && position > 312 && position < 838 && !sheltered(position) && Math.abs(beam(i) - position) < 34) {
    s.alerts++;
    s.x[i] = s.shelter[i];
    s.safeUntil = s.time + 1.3;
@@ -223,23 +232,24 @@ window.bacalarTrail = (() => {
  function hud() {
   const channel = stage === 2;
   const done = mode === 'win';
-  $('#placeName').textContent = 'BACALAR';
-  $('#leg').textContent = channel ? '02 / 03' : '03 / 03';
+  hudText('#placeName', 'BACALAR');
+  hudText('#leg', channel ? '02 / 03' : '03 / 03');
   const progress = done ? 100 : channel ? s.pass * 33 : Math.min(98, Math.floor((s.x[0] + s.x[1] - 224) / 15.4));
   $('#progress').style.width = progress + '%';
-  $('.meter').setAttribute('aria-valuenow', String(progress));
-  $('#stamps').dataset.urgent = 'false';
-  $('#stampcount').textContent = channel ? s.pass + ' / 3 CHENAUX' : (s.active === 0 ? 'CLARA' : 'CAMILLE') + ' · ' + s.switches.filter(Boolean).length + ' / 2 GRILLES';
-  $('#jumpLabel').textContent = channel ? 'PAGAIE' : 'RELAIS';
-  $('#actLabel').textContent = channel ? 'PASSER' : 'AGIR';
+  hudMeter(String(progress));
+  hudFlag('#stamps','urgent','false');
+  hudText('#stampcount', channel ? s.pass + ' / 3 CHENAUX' : (s.active === 0 ? 'CLARA' : 'CAMILLE') + ' · ' + s.switches.filter(Boolean).length + ' / 2 GRILLES');
+  hudText('#jumpLabel', channel ? 'PAGAIE' : 'RELAIS');
+  hudText('#actLabel', channel ? 'PASSER' : 'AGIR');
   const clue = ['◇ Jade', '✦ Indigo', '≋ Turquoise'][s.pass];
   const action = channel ? channelNearby() >= 0 :
    Math.abs(s.x[s.active] - (s.active === 0 ? 262 : 467)) < 44 || s.x[s.active] > 846;
-  $('#act').dataset.near = String(action);
+  hudFlag('#act','near',String(action));
   const objective = channel ? (clue ? 'Carte · prochain passage ' + clue : 'Entrée du fort découverte') :
    s.switches.every(Boolean) ? 'Amène Camille et Clara au registre, à droite' :
     s.switches[s.active] ? 'A dans une alcôve sombre pour passer le relais' : 'B au levier pour ouvrir la grille de l’autre';
-  $('#mission').textContent = s.time < s.until ? s.note : objective;
+  const covering=!channel&&s.time<s.coverUntil;
+  hudText('#mission', covering?(s.active?'Clara':'Camille')+' coupe la lanterne · '+Math.ceil(s.coverUntil-s.time)+' s':s.time<s.until?s.note:objective);
  }
 
  function rect(x, y, w, h, color) {
@@ -357,6 +367,9 @@ window.bacalarTrail = (() => {
     }
    }
    const lantern = beam(i);
+   const covered=s.time<s.coverUntil;
+   const dark=covered&&i===s.active;
+   if(!dark){
    g.beginPath();
    g.moveTo(lantern - 7, y - 70);
    g.lineTo(lantern - 60, y - 7);
@@ -366,8 +379,13 @@ window.bacalarTrail = (() => {
    g.fillStyle = '#ffdb8d54';
    g.fill();
    light(lantern, y - 7, 42, 13, '#ffcb7290');
+   }
    rect(lantern - 7, y - 75, 14, 9, '#402e36');
-   rect(lantern - 4, y - 72, 8, 6, '#fff3b7');
+   rect(lantern - 4, y - 72, 8, 6, dark?'#344255':'#fff3b7');
+   if(dark){
+    rect(lantern-26,y-77,52,4,'#10203a');
+    rect(lantern-26,y-77,52*(s.coverUntil-s.time)/4,4,'#73ffe0');
+   }
    covers.forEach(x => {
     g.beginPath();
     g.moveTo(x - 34, y - 3);
@@ -399,7 +417,13 @@ window.bacalarTrail = (() => {
    if (i === s.active) light(s.x[i], y, 22, 5, '#d7e8b5a8');
    const previous = cam;
    cam = 0;
-   relayActor(s,i,y,1-i);
+   const danger=!covered&&s.x[s.active]>312&&s.x[s.active]<838&&!sheltered(s.x[s.active])&&Math.abs(beam(s.active)-s.x[s.active])<92;
+   relayActor(s,i,y,1-i,covered,danger||s.safeUntil>s.time);
+   if(i!==s.active&&(covered||danger)){
+    const c=covered?'#8affdd':'#ffb285';
+    light(s.x[i]+24,y-58,10,10,'#0d213af0');
+    text(covered?'✓':'!',s.x[i]+24,y-53,c,14);
+   }
    cam = previous;
    if(s.switches.every(Boolean))mietteSecrets.paint("4-3",640,y-27);
   });

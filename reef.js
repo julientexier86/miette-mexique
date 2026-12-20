@@ -185,6 +185,7 @@ window.mietteReef = (() => {
 
  function tick(dt) {
   s.time += dt;
+  window.mietteAudio?.intensity?.(s.air<5?.98:s.roll?.86:s.combo?.36+s.combo*.085:s.thrust?.48:.1);
   mietteSecrets.observe("5-1",dt,Math.hypot(s.x-300,s.y-425)<40,Math.hypot(s.vx,s.vy)<45&&s.air>3);
   s.thrust = Math.max(0,s.thrust - dt);
   s.cooldown = Math.max(0,s.cooldown - dt);
@@ -215,19 +216,19 @@ window.mietteReef = (() => {
 
  function hud() {
   const progress = mode === 'win' ? 100 : s.recovered.length * 30;
-  $('#placeName').textContent = 'PUERTO MORELOS';
-  $('#leg').textContent = '01 / 03';
+  hudText('#placeName', 'PUERTO MORELOS');
+  hudText('#leg', '01 / 03');
   $('#progress').style.width = progress + '%';
-  $('.meter').setAttribute('aria-valuenow', progress);
-  $('#stamps').dataset.urgent = String(s.air < 6);
+  hudMeter(progress);
+  hudFlag('#stamps','urgent',String(s.air < 6));
   const status = s.recovered.length + ' / 3 FANAUX · AIR ' + Math.ceil(s.air) + ' s';
   if ($('#stampcount').textContent !== status) $('#stampcount').textContent = status;
   const ready=gates.some((_,i)=>!s.rings.includes(i)&&near(ring(i),65));
-  $('#jumpLabel').textContent = s.cooldown>0?'…':ready?'VRILLE':'PALMER';
+  hudText('#jumpLabel', s.cooldown>0?'…':ready?'VRILLE':'PALMER');
   const point = lamps.find(lamp => near(lamp,55) && !s.recovered.includes(lamp));
   const delivery = s.recovered.length === lamps.length;
-  $('#actLabel').textContent = point?'ALLUMER':delivery&&near(end,68)?'SIGNALER':'SONAR';
-  $('#act').dataset.near = String(Boolean(point || (delivery && near(end,68))));
+  hudText('#actLabel', point?'ALLUMER':delivery&&near(end,68)?'SIGNALER':'SONAR');
+  hudFlag('#act','near',String(Boolean(point || (delivery && near(end,68)))));
   let objective = 'À l’est · confirme la balise de livraison avec B';
   if(!delivery) objective=ready&&s.cooldown<=0?'A · vrille dans l’anneau':'B · sonar pour trouver les fanaux';
   if(s.time<s.until)objective=s.note;

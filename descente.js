@@ -37,8 +37,8 @@ function ping(hz,length=.16){
 function audio(){
  const track=$('#score');
  if(sound&&mode==='run'){
-  try{context??=new (window.AudioContext||window.webkitAudioContext)();context.resume().catch(()=>{})}catch{}track.volume=.4;track.play().catch(()=>{});
- }else track.pause();
+  try{context??=new (window.AudioContext||window.webkitAudioContext)();context.resume().catch(()=>{})}catch{}if(!window.mietteAudio?.ride(context,7)){track.volume=.4;track.play().catch(()=>{});}
+ }else {track.pause();window.mietteAudio?.ride(context,-1)}
 }
 const leave=$('#leave');
 leave.hidden=!embeddedRide;
@@ -54,10 +54,12 @@ function clearInputs(){
  held.clear();pointers.clear();
  document.querySelectorAll('.down').forEach(el=>el.classList.remove('down'));
 }
+let raf=0;
 function show(next){
- mode=next;exitLabel();clearInputs();s.buffer=0;last=0;audio();
+ cancelAnimationFrame(raf);
+ mode=next;exitLabel();clearInputs();s.buffer=0;last=0;nextDraw=0;audio();
  $('.veil').hidden=next==='run';$('#pad').hidden=$('#pause').hidden=next!=='run';
- if(next==='run')return;
+ if(next==='run'){raf=requestAnimationFrame(frame);return}
  const paused=next==='pause',win=next==='win';
  $('#tag').textContent='COBÁ　/　'+Math.floor(s.z)+' M　·　'+s.time.toFixed(1).replace('.',',')+' S';
  $('h1').innerHTML=paused?'Pause':win?'La carte<br><em>est sauvée !</em>':'Rattrapé<br><em>par l’encre</em>';
@@ -500,15 +502,19 @@ function render(){
  if($('#jump').textContent!==prompt)$('#jump').textContent=prompt;
 }
 // Preserve smooth steering when Safari delivers coalesced frames.
+let nextDraw=0;
 function frame(now){
+ if(sound&&s)window.mietteAudio?.intensity(s.boost?1:(s.speed-10)/26);
  const elapsed=last?min(.1,(now-last)/1000):0;last=now;
  if(mode==='run'){
   const n=Math.ceil(elapsed*120);
   for(let i=0;i<n;i++)step(elapsed/n);
-  render()
+  if(now>=nextDraw-1){
+   nextDraw=Math.max(nextDraw+1000/60,now+1000/60-1);
+   render()
+  }
  }
- requestAnimationFrame(frame);
+ if(mode==='run')raf=requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
 
 art.jungle.onload=()=>{if(mode==='intro')render()};render();

@@ -98,7 +98,7 @@ window.bacalar = (() => {
  function lost(r){
   window.mietteAudio?.rush?.(0);
   const missed=r.count<minimum&&r.next===18;
-  display('screen');
+  display('screen');duoResult('retry');
   panel('BACALAR · '+r.count+' / 18 courants',missed?'Il manque '+(minimum-r.count)+' courant'+(minimum-r.count>1?'s':''):r.rival.z>=distance?'La vedette est arrivée la première':'La barge a quitté le quai',
    missed?'Traverse au moins sept portes pour charger la balise. Aux îlots, les deux passages comptent.':'Franchis au moins 7 portes et devance la vedette. A donne un élan, B ralentit pour préparer le virage. Les troncs dérivent.',
    'Retenter la course',raceStart,'Retour au carnet',()=>window.mietteChapters.open(4))
@@ -129,7 +129,7 @@ window.bacalar = (() => {
  }
  function raceStart(){
   s=run();s.race={rival:{x:.69,z:0,v:14,next:0,burst:0},z:0,x:0,v:0,dx:0,t:0,boost:0,rest:0,air:0,hit:0,count:0,next:0,land:0,flow:0,carve:0,draft:0,drafting:false,primed:false,slingshot:false,burst:0,passes:0,drifts:0,landings:0,until:0};
-  display('play',12);window.mietteAudio?.setScene(12);hud();
+  display('play',12);hud();
  }
  function cascade(r,dt,dx){
   const f=r.drop;
@@ -251,16 +251,16 @@ window.bacalar = (() => {
  }
  function raceHud(r){
   const pct=Math.min(100,Math.round(r.z/distance*100));
-  $('#progress').style.width=pct+'%';$('.meter').setAttribute('aria-valuenow',String(pct));
-  $('#stampcount').textContent=Math.min(7,r.count)+'/7 ◆ · '+Math.ceil(distance-r.z)+' m · '+Math.ceil(limit-r.t)+' s';
-  $('#stamps').dataset.urgent=String(limit-r.t<7);
-  $('#jumpLabel').textContent=r.air&&r.air<.55&&!r.braced?'POSE':r.slingshot?'TURBO':r.rest?r.rest.toFixed(1)+' s':'PAGAIE';
-  $('#actLabel').textContent='FREIN';$('#act').dataset.near='false';
+  $('#progress').style.width=pct+'%';hudMeter(String(pct));
+  hudText('#stampcount', Math.min(7,r.count)+'/7 ◆ · '+Math.ceil(distance-r.z)+' m · '+Math.ceil(limit-r.t)+' s');
+  hudFlag('#stamps','urgent',String(limit-r.t<7));
+  hudText('#jumpLabel', r.air&&r.air<.55&&!r.braced?'POSE':r.slingshot?'TURBO':r.rest?r.rest.toFixed(1)+' s':'PAGAIE');
+  hudText('#actLabel', 'FREIN');hudFlag('#act','near','false');
   if(r.drop){
-   $('#mission').textContent=r.drop.landed?(r.drop.clean?'En plein centre ! Turbo final':'Dernière ligne droite !'):'Cascade ! Vise le centre du bassin';
-   $('#stampcount').textContent='CHUTE LIBRE';return
+   hudText('#mission', r.drop.landed?(r.drop.clean?'En plein centre ! Turbo final':'Dernière ligne droite !'):'Cascade ! Vise le centre du bassin');
+   hudText('#stampcount', 'CHUTE LIBRE');return
   }
-  $('#mission').textContent=raceHint(r);
+  hudText('#mission', raceHint(r));
  }
  function raceHint(r){
   const lead=Math.round(r.z-r.rival.z);
@@ -528,7 +528,7 @@ window.bacalar = (() => {
  function pause() {
   if (window.bacalarTrail?.active()) return window.bacalarTrail.pause();
   display('pause');
-  if(s.race)return panel('BACALAR · PAUSE','La course en canoë','A pour accélérer ou activer le turbo de sillage. Après un tremplin, retouche A juste avant de toucher l’eau. B freine et permet de serrer le virage. Passe 7 portes en 44 s et bats la vedette.','Reprendre',()=>{display('play',12);window.mietteAudio?.setScene(12);hud()},'Retour au carnet',()=>window.mietteChapters.open(4));
+  if(s.race)return panel('BACALAR · PAUSE','La course en canoë','A pour accélérer ou activer le turbo de sillage. Après un tremplin, retouche A juste avant de toucher l’eau. B freine et permet de serrer le virage. Passe 7 portes en 44 s et bats la vedette.','Reprendre',()=>{display('play',12);hud()},'Retour au carnet',()=>window.mietteChapters.open(4));
   panel('BACALAR · PAUSE', 'Une pause sur la lagune',
    'Joystick pour pagayer dans les deux axes. A donne un coup de pagaie puissant. B inspecte la caisse à portée quand le kayak ralentit.\n\nClavier · flèches, espace et E.',
    'Reprendre', () => { display('play'); hud(); }, 'Retour à l’accueil', menu);
@@ -536,7 +536,7 @@ window.bacalar = (() => {
 
  function timeout() {
   s.remaining = 0;
-  display('screen');
+  display('screen');duoResult('retry');
   panel('BACALAR · LA BARGE A LARGUÉ LES AMARRES', 'La caisse s’éloigne',
    s.relay ? 'Repars de la balise verte et retrouve la caisse au losange.' :
     'La balise verte te donne un point de reprise. Le chenal est plus rapide si tu évites les hauts-fonds.',
@@ -665,6 +665,7 @@ window.bacalar = (() => {
   const dy = clip(stickY + Number(held.brake) - Number(Boolean(held.away)), -1, 1);
   if (window.bacalarTrail?.active()) return window.bacalarTrail.tick(dt, dx, dy);
   if(s.race)return sprint(s.race,dt,dx,dy);
+  window.mietteAudio?.intensity?.(s.remaining<8?1:s.wakeBoost>0?.9:s.surge>0?.7:Math.hypot(s.vx,s.vy)/360);
   const length = Math.max(1, Math.hypot(dx, dy));
   if (!s.started && Math.abs(dx) + Math.abs(dy) < .02) return;
   s.started = true;
@@ -717,21 +718,21 @@ window.bacalar = (() => {
 
  function hud() {
   if (window.bacalarTrail?.active()) return window.bacalarTrail.hud();
-  $('#placeName').textContent = 'BACALAR';
-  $('#leg').textContent = '01 / 03';
+  hudText('#placeName', 'BACALAR');
+  hudText('#leg', '01 / 03');
   if(s.race)return raceHud(s.race);
   if(!s.started&&!s.fromRelay&&mode==='screen'&&s.x===107&&$('#panelTitle').textContent==='La Course à la barge'){ $('#stampcount').textContent='1 180 m · 44 s';return }
   const progress = s.won ? 100 : Math.min(98, Math.round(100 * s.maxX / finishX));
   $('#progress').style.width = progress + '%';
-  $('.meter').setAttribute('aria-valuenow', String(progress));
+  hudMeter(String(progress));
   const timer = $('#stampcount');
   timer.textContent = (s.won ? 'ORIGINAL RETROUVÉ' : Math.ceil(s.remaining) + ' s · BARGE');
-  $('#stamps').dataset.urgent = String(s.remaining <= 7 && !s.won);
-  $('#jumpLabel').textContent = 'PAGAIE';
-  $('#actLabel').textContent = 'FOUILLER';
+  hudFlag('#stamps','urgent',String(s.remaining <= 7 && !s.won));
+  hudText('#jumpLabel', 'PAGAIE');
+  hudText('#actLabel', 'FOUILLER');
   const crate = nearbyCrate();
   const ready = crate && Math.hypot(s.vx, s.vy) <= 61 && !s.checked.includes(crate);
-  $('#act').dataset.near = String(Boolean(ready));
+  hudFlag('#act','near',String(Boolean(ready)));
   let mission = 'Rejoins le quai · caisse au losange ◇';
   if (s.slow) mission = 'Haut-fond · quitte l’eau claire pour reprendre de la vitesse';
   if (s.x > finishX - 160) mission = crate ? ready ? 'B · Inspecte le sceau ' + crate.label.toLowerCase() :

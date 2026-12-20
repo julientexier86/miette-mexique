@@ -81,7 +81,7 @@ window.tulum = (() => {
   const shell=document.createElement('dialog'),frame=document.createElement('iframe');
   shell.id='raceDialog';
   frame.title='La vague de Miette';
-  frame.src='./surf.html?v=97#'+[+hero,+sound,+(mode==='chapters')].join(',');
+  frame.src='./surf.html?v=100#'+[+hero,+sound,+(mode==='chapters')].join(',');
   shell.append(frame);document.body.append(shell);
   window.mietteAudio?.setScene(-1);
   shell.onclose=()=>{shell.remove();window.mietteAudio?.setScene(11)};
@@ -496,22 +496,22 @@ window.tulum = (() => {
  }
 
  function hud() {
-  $('#placeName').textContent = 'TULUM';
-  $('#leg').textContent = s.chart ? '02 / 03' : '01 / 03';
+  hudText('#placeName', 'TULUM');
+  hudText('#leg', s.chart ? '02 / 03' : '01 / 03');
   const progress = s.done ? 100 : 70 * Math.min(1, s.farthest / lampX) + 9 * s.links;
   $('#progress').style.width = progress + '%';
-  $('.meter').setAttribute('aria-valuenow', String(Math.round(progress)));
-  $('#stampcount').textContent = s.chart || s.links > 0 ? s.links + ' / 3 BALISES' : s.x < 1165 ? tideLabel(tide()) : 'LANTERNE';
+  hudMeter(String(Math.round(progress)));
+  hudText('#stampcount', s.chart || s.links > 0 ? s.links + ' / 3 BALISES' : s.x < 1165 ? tideLabel(tide()) : 'LANTERNE');
   const lamp = atLamp();
   const aiming = s.chart && s.convoyAt === null;
   $('#touch').hidden = mode !== 'play' || (s.convoyAt !== null && !s.done);
   const observing = s.x < 557 && !s.swim && !s.upper;
-  $('#actLabel').textContent = s.chart ? 'VALIDER' : lamp ? 'VISER' : 'OBSERVER';
+  hudText('#actLabel', s.chart ? 'VALIDER' : lamp ? 'VISER' : 'OBSERVER');
   const target = lights[s.links];
   const ready = aiming && aimedLight() === s.links && s.heldAim >= target.hold &&
    waterWindow(target).calm && s.time >= s.retryAt;
-  $('#act').dataset.near = String(ready || (!s.chart && (lamp || observing)));
-  $('#jumpLabel').textContent = s.chart ? 'RETOUR' : s.swim && s.grip ? 'REMONTER' : 'SAUTER';
+  hudFlag('#act','near',String(ready || (!s.chart && (lamp || observing))));
+  hudText('#jumpLabel', s.chart ? 'RETOUR' : s.swim && s.grip ? 'REMONTER' : 'SAUTER');
   let text = 'Rejoins la lanterne à droite';
   if (s.x < 557) text = 'Corniches en haut · marches du ressac en bas';
   if (s.swim) text = s.grip ? 'Prise dans la roche · A pour remonter' : 'Nage vers l’une des deux rives';
@@ -723,7 +723,12 @@ window.tulum = (() => {
  function sceneActor(x, y, id, airborne, run = false, size = .66) {
   const original = cam;
   cam = s.camera;
-  if(s.swim||!jumpPose(x-s.camera,y,id,s.face,'side',s.jumpFX,airborne,-s.vy,size))
+  const watching=!airborne&&!run&&gazeIdle(x-s.camera,y,id,0,s.face,size,{
+   yaw:.44,pitch:s.swim?-.3:-.7,time:s.time,
+   mood:s.swim?(s.grip?'focus':'tired'):atLamp()?'joy':'focus',
+   arm:s.swim&&s.grip?.94:0,hand:s.face,wave:true
+  });
+  if(!watching&&(s.swim||!jumpPose(x-s.camera,y,id,s.face,'side',s.jumpFX,airborne,-s.vy,size)))
    actor(x, y, 0, id, s.face, run, airborne, size);
   cam = original;
  }
@@ -733,7 +738,10 @@ window.tulum = (() => {
   const x = clip(s.x + 107, 248, lampX + 40) - s.camera;
   const y = Math.max(125, Math.min(295, s.y - 85)) + (motionOff ? 0 : 7 * Math.sin(s.time * 3));
   g.save();
-  g.translate(x, y);
+  const guide=s.swim||s.ground&&Math.abs(s.vx)<28;
+  g.translate(x, y+(guide&&!motionOff?6*Math.sin(s.time*6):0));
+  if(guide)g.scale(-1,1);
+  if(s.swim&&!motionOff)g.rotate(-.27);
   drawMiettePose(castArt, motionOff ? 0 : Math.floor(s.time * 8) % 2, 54, 59, -35, false);
   g.restore();
  }

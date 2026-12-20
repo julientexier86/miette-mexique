@@ -57,7 +57,7 @@ window.puertoFinale = (() => {
     saved ? 'Reprendre au dernier poste' : 'Suivre la navette',()=>start(saved),'Retour au chapitre',back);
   } else {
    panel('PUERTO MORELOS · NIVEAU 3 / 3','La Vente des couleurs',
-    'Trois cartes originales vont être vendues. Place Camille près de la vitrine annoncée. Passe à Clara avec A, puis utilise B devant la commande de la même couleur. La vitrine s’ouvre quelques secondes. Reviens à Camille et récupère la carte avec B.\n\nLes cartes sauvées restent acquises si une vente t’échappe.',
+    'Trois cartes originales vont être vendues. Place Camille près de la vitrine annoncée. Passe à Clara avec A, puis utilise B devant la commande de la même couleur. Si Camille est en place, Clara retient la vitrine une seconde de plus. Reviens à Camille et récupère la carte avec B.\n\nLes cartes sauvées restent acquises si une vente t’échappe.',
     saved ? 'Reprendre la vente' : 'Entrer dans la salle des ventes',()=>start(saved),'Retour au chapitre',back);
   }
   hud();
@@ -219,7 +219,7 @@ window.puertoFinale = (() => {
  function resetLot(hasMissed) {
   s.ready = false;
   s.due = lots[s.lot].time;
-  s.openUntil = 0;
+  s.openUntil = 0;s.together=false;s.bonusPaid=false;
   if (hasMissed) {
    s.retries++;
    say('Le lot est remis en vente. Les cartes sauvées restent acquises.',3.1);
@@ -239,12 +239,18 @@ window.puertoFinale = (() => {
    if (s.openUntil > s.time) return;
    if (s.due < 1.15) { say('Laisse retomber le marteau pour réessayer.'); return; }
    s.ready = true;
-   s.openUntil = s.time + lot.window;
+   s.together=Math.abs(s.x[0]-lot.x)<=46;
+   s.openUntil = s.time + lot.window + (s.together?1:0);
+   if(s.together){
+    if(!s.bonusPaid){s.due+=1;s.bonusPaid=true;}
+    playTone(784,.32,'sine',.065,.13);
+   }
    say('Vitrine ouverte. A pour passer à Camille, puis B devant la carte.',lot.window);
    playTone(525,.22,'triangle',.083);
    return;
   }
   if (s.openUntil <= s.time) { say('Vitrine fermée. Clara doit actionner la commande.'); return; }
+  s.cheerUntil=s.time+.85;
   s.stamped.push(lot.label);
   s.lot++;
   if(s.lot<lots.length)gameCheckpoint.set('puerto-3',{index:s.lot});
@@ -261,6 +267,8 @@ window.puertoFinale = (() => {
 
  function tick(dt) {
   s.time += dt;
+  window.mietteAudio?.intensity?.(stage===3?(s.openUntil>s.time?.95:s.ready?.25+Math.max(0,10-s.due)/14:.06):
+   height()>0?.84:s.read?.48:.1);
   const x = clip(joyX + Number(held.right) - Number(held.left),-1,1);
   if (stage === 3) {
    mietteSecrets.observe("5-3",dt,s.active===1&&Math.abs(s.x[1]-850)<23&&s.openUntil<=s.time,Math.abs(x)<.18);
@@ -303,24 +311,24 @@ window.puertoFinale = (() => {
  }
 
  function status(label,content,objective,near,urgent,progress) {
-  $('#placeName').textContent = 'PUERTO MORELOS';
+  hudText('#placeName', 'PUERTO MORELOS');
   const scenery = stage === 2 ? 'Les pontons de Puerto Morelos' : 'La salle des ventes de Puerto Morelos';
   const canvas = $('#scene');
   if (canvas.getAttribute?.('aria-label') !== scenery) canvas.setAttribute('aria-label',scenery);
-  $('#leg').textContent = label;
+  hudText('#leg', label);
   $('#progress').style.width = progress+'%';
-  $('.meter').setAttribute('aria-valuenow',progress);
-  $('#stamps').dataset.urgent = String(urgent);
+  hudMeter(progress);
+  hudFlag('#stamps','urgent',String(urgent));
   if ($('#stampcount').textContent !== content) $('#stampcount').textContent = content;
-  $('#act').dataset.near = String(near);
+  hudFlag('#act','near',String(near));
   if ($('#mission').textContent !== objective) $('#mission').textContent = objective;
  }
 
  function hud() {
   const done = mode === 'win';
   if (stage === 2) {
-   $('#jumpLabel').textContent = 'SAUTER';
-   $('#actLabel').textContent = 'OBSERVER';
+   hudText('#jumpLabel', 'SAUTER');
+   hudText('#actLabel', 'OBSERVER');
    const crossing = crossings[s.section];
    const signal = crossing ? signals[crossing.signal] : null;
    const near = crossing && (nearPost(crossing) || nearBerth(crossing) >= 0);
@@ -334,13 +342,13 @@ window.puertoFinale = (() => {
   const lot = lots[s.lot];
   const left = Math.max(0,s.openUntil - s.time);
   let purpose = done ? 'Trois cartes sauvées' : left > 0 ?
-   'Vitrine ouverte · '+Math.ceil(left)+' s pour récupérer « '+lot.label+' »' :
+   (s.together?'Duo +1 s · ':'Vitrine ouverte · ')+Math.ceil(left)+' s pour récupérer « '+lot.label+' »' :
    s.active === 0 ? 'Place Camille devant la vitrine « '+lot.label+' »' :
     'Clara · B à la commande « '+lot.label+' »';
   if (s.time < s.until && left <= 0 && !done) purpose = s.note;
   const near = lot && Math.abs(s.x[s.active] - (s.active === 0 ? lot.x : lot.lever)) < 46;
-  $('#jumpLabel').textContent = 'RELAIS';
-  $('#actLabel').textContent = s.active === 0 ? 'SAISIR' : 'OUVRIR';
+  hudText('#jumpLabel', 'RELAIS');
+  hudText('#actLabel', s.active === 0 ? 'SAISIR' : 'OUVRIR');
   status('03 / 03',s.stamped.length+' / 3 CARTES · '+(s.active===0?'CAMILLE':'CLARA')+(done?'':' · '+Math.ceil(s.due)+' s'),
    purpose,Boolean(near),!done&&s.due<7,done?100:s.stamped.length*33);
  }
@@ -490,7 +498,14 @@ window.puertoFinale = (() => {
   for(const [i,y] of [galleryY,boothY].entries()){
    const x=s.x[i];
    ellipse(x,y,15,4,i===s.active?'#ecf7b7ba':'#22192c92');
-   relayActor(s,i,y,i);
+   const assisting=mode==="play"&&s.openUntil>s.time;
+   const hurry=s.ready&&(s.due<4||assisting&&s.openUntil-s.time<1.25);
+   relayActor(s,i,y,i,assisting,hurry);
+   if(assisting&&i===1){
+    const lot=lots[s.lot],ink=hurry?'#ff957c':lot.ink;
+    box(x-29,y+6,58,5,'#132436');
+    box(x-29,y+6,58*(s.openUntil-s.time)/(lot.window+(s.together?1:0)),5,ink);
+   }
   }
   cam=previous;mietteSecrets.paint("5-3",850,boothY-27);
  }
