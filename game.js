@@ -829,7 +829,19 @@ const paddling=(()=>{
   g.save();g.translate(canoeX,boatY+bob);canoe({t,z:0,v:12*(1-arrive)},false,t<1.12);g.restore();
 
   const kx=614+237*leave,ky=341+bob-48*leave;
-  g.save();g.translate(kx,ky);g.scale(1.63,1.63);
+  if(!motionOff&&t>=2.95){
+   const age=t-2.95;
+   for(let j=0;j<34;j++){
+    const f=(j*.237+age*1.6)%1;
+    const u=kx-58-f*(53+101*leave),v=ky+17+(j%2?1:-1)*f*31;
+    stroke(u,v,u-10-f*13,v+2,1+j%4,'#a2fff5c9');
+    if(age<.64){
+     const q=age/.64;
+     oval(614+(j%2?1:-1)*(26+q*(32+j*2)),350-4*q*(1-q)*(18+j),2,3,'#e3fffb');
+    }
+   }
+  }
+  g.save();g.translate(kx,ky);g.rotate(motionOff?0:.095*Math.sin((t-2.95)*14)*(t>=2.95?1-leave:0));g.scale(1.63,1.63);
   kayak({x:0,y:0,camera:0,paddlePower:Math.min(1,leave*6),paddlePhase:t*8},t>=2.95);
   g.restore();
   if(t>=1.12&&t<2.95){
@@ -2067,7 +2079,7 @@ function openParkour(){
  const shell=document.createElement('dialog'),frame=document.createElement('iframe');
  shell.id='raceDialog';
  frame.title='Valladolid · Le vol des clochers';
- frame.src='./parkour.html?v=93#'+[+hero,+sound,mode].join(',');
+ frame.src='./parkour.html?v=95#'+[+hero,+sound,mode].join(',');
  shell.append(frame);document.body.append(shell);
  window.mietteAudio?.setScene(-1);
  shell.onclose=()=>{

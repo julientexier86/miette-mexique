@@ -23,6 +23,8 @@ window.bacalar = (() => {
   { x: 1570, y: 390, rx: 109, ry: 32 },
   { x: 1840, y: 304, rx: 79, ry: 31 }
  ];
+ // Each current can be used once. Keep the sheltered southern route open.
+ const streams=[[387,235],[921,247],[1570,232]];
  const wakes = [
   { x: 735, y: 299, swing: 51, speed: 1.45, phase: 1.2 },
   { x: 1480, y: 313, swing: 71, speed: 1.65, phase: 2.8 },
@@ -37,7 +39,7 @@ window.bacalar = (() => {
   const x = fromRelay ? relayX : 107;
   return { x, y: startY, vx: 0, vy: 0, face: 1, camera: Math.max(0, x - 265),
    time: 0, remaining: fromRelay ? relayTime : startTime, started: false, relay: fromRelay,
-   fromRelay, surge: 0, cooldown: 0, impact: 0, slow: false, maxX: x, checked: [],
+   fromRelay, streams:0, wakeBoost:0, surge: 0, cooldown: 0, impact: 0, slow: false, maxX: x, checked: [],
    message: '', messageUntil: 0, won: false };
  }
 
@@ -82,7 +84,9 @@ window.bacalar = (() => {
   const steer=clip((aim-b.x)*3.9,-1.34,1.34);
   b.x+=steer*dt;
   b.burst=Math.max(0,b.burst-dt);
-  const target=24+9*smooth(b.z/900)+(b.burst>0?4:0)-Math.abs(steer)*2.1+(passing?2:0);
+  // Let the launch chase after a pass without teleporting it between gates.
+  const chase=clip((r.z-b.z-9)/58,0,1)*7;
+  const target=24+chase+9*smooth(b.z/900)+(b.burst>0?4:0)-Math.abs(steer)*2.1+(passing?2:0);
   b.v=lerp(b.v,target,1-Math.exp(-dt*3));
   b.z+=b.v*dt;
   if(a&&b.z>=a.z){
@@ -99,8 +103,32 @@ window.bacalar = (() => {
    missed?'Traverse au moins sept portes pour charger la balise. Aux îlots, les deux passages comptent.':'Franchis au moins 7 portes et devance la vedette. A donne un élan, B ralentit pour préparer le virage. Les troncs dérivent.',
    'Retenter la course',raceStart,'Retour au carnet',()=>window.mietteChapters.open(4))
  }
+ // Three stretches of cross-current. Steering into the flow with the brake
+ // planted stores a short exit boost. All meters live in the current race.
+ const rapids=[[125,272,1],[440,608,-1],[811,1004,1]];
+ const currentAt=z=>{
+  for(const [a,b,side] of rapids)if(z>=a&&z<b)return side*Math.sin(Math.PI*(z-a)/(b-a));
+  return 0;
+ };
+ function streak(r,msg,seconds=1.1){r.call=msg;r.until=r.t+seconds}
+ function dynamics(r,dt,dx,brake){
+  const gap=r.rival.z-r.z;
+  r.drafting=gap>1&&gap<39&&Math.abs(r.x-r.rival.x)<.31&&!r.air&&!brake;
+  r.draft=r.slingshot?1:clip(r.draft+dt*(r.drafting?1.35:-.23),0,1);
+  if(r.draft>=1&&!r.slingshot){
+   r.slingshot=true;r.rest=0;playTone(659,.14,'sine',.065);
+  }
+  r.flow=currentAt(r.z);
+  const carving=brake&&Math.abs(dx)>.45&&!r.air&&r.v>10;
+  r.carve=carving?Math.min(.85,r.carve+dt):0;
+  if(!brake&&r.primed&&!r.air){
+   r.boost=Math.max(r.boost,1.42);r.drifts++;streak(r,'Virage parfait !');
+   window.mietteAudio?.effect?.('boost');
+  }
+  r.primed=carving&&r.carve>=.22;
+ }
  function raceStart(){
-  s=run();s.race={rival:{x:.69,z:0,v:14,next:0,burst:0},z:0,x:0,v:0,dx:0,t:0,boost:0,rest:0,air:0,hit:0,count:0,next:0,land:0};
+  s=run();s.race={rival:{x:.69,z:0,v:14,next:0,burst:0},z:0,x:0,v:0,dx:0,t:0,boost:0,rest:0,air:0,hit:0,count:0,next:0,land:0,flow:0,carve:0,draft:0,drafting:false,primed:false,slingshot:false,burst:0,passes:0,drifts:0,landings:0,until:0};
   display('play',12);window.mietteAudio?.setScene(12);hud();
  }
  function cascade(r,dt,dx){
@@ -174,12 +202,21 @@ window.bacalar = (() => {
   window.mietteAudio?.intensity?.(Math.min(1,r.z/1300+(r.boost?.24:0)+(r.t>38?.35:0)));
   for(const key of ['boost','rest','air','hit','land'])r[key]=Math.max(0,r[key]-dt);
   const brake=held.act||dy>.6;
-  const target=(14+18*smooth(r.z/870)+(r.boost?13:0)+(r.z>1020?9:0))*(brake?.58:1);
+  dynamics(r,dt,dx,brake);
+  const behind=r.rival.z-r.z;
+  const target=(14+18*smooth(r.z/870)+(r.boost?13:0)+(r.z>1020?9:0)+
+   (r.drafting?3:0)+Math.abs(r.flow)*2.8+(r.burst>0?8:0))*(brake?.58:1);
+  r.burst=Math.max(0,(r.burst||0)-dt);
   r.v=lerp(r.v,target,1-Math.exp(-dt*3.6));
-  r.dx=lerp(r.dx,dx*1.72,1-Math.exp(-dt*10));
+  const slide=brake?0:r.flow*.28;
+  r.dx=lerp(r.dx,dx*(brake?2.16:1.72)+slide,1-Math.exp(-dt*(brake?14:10)));
   r.x=clip(r.x+dt*r.dx,-1,1);
   r.z+=dt*r.v;
   pilot(r,dt);
+  if(r.rival.z-r.z>4)r.chasing=true;
+  if(r.chasing&&behind>0&&r.z>=r.rival.z){
+   r.passes++;r.chasing=false;streak(r,'Vedette dépassée !');playTone(784,.26,'sine',.08)
+  }
   if(r.rival.z>=distance||r.t>=limit)return lost(r);
   if(Math.floor(r.t*10)!==Math.floor((r.t-dt)*10))window.mietteAudio?.rush?.(r.v/48,r.air>0);
   if(r.air>0&&r.air<=dt){r.land=.44;window.mietteAudio?.effect?.("land");playTone(98,.32,'sine',.09)}
@@ -191,7 +228,7 @@ window.bacalar = (() => {
    if(Math.abs(r.x-gate.x)<.34||alternate){
     r.count++;r.boost=alternate?1.85:1.48;
     window.mietteAudio?.effect?.(gate.ramp?'jump':'boost');
-    if(gate.ramp)r.air=1.23;
+    if(gate.ramp){r.air=1.23;r.braced=false;}
     playTone(440,.23,'sine',.055);playTone(gate.ramp?880:659,.26,'sine',.045,.085)
    }else if(split?Math.abs(r.x)<.23:Math.abs(r.x-drift(i,r.t))<.31){
     r.v*=.25;r.boost=0;r.hit=.66;window.mietteAudio?.effect?.("rock");playTone(89,.22,'sine',.08)
@@ -207,7 +244,8 @@ window.bacalar = (() => {
    window.mietteAudio?.rush?.(0);
    [523,659,784,1046].forEach((f,i)=>playTone(f,.36,'sine',.105,.12*i));s.race=null;gameCheckpoint.set('barge','port');display('screen');
    panel('BACALAR · '+r.t.toFixed(1).replace('.',',')+' s · '+r.count+' / 18 courants','La vedette est derrière nous !',
-    (hero?'Camille':'Clara')+' amarre le canoë. En kayak, tu as 27 secondes pour rejoindre la barge à droite. Relâche le joystick devant la caisse au losange, puis appuie sur B.',
+    (hero?'Camille':'Clara')+' amarre le canoë. En kayak, vise les flèches bleues pour accélérer. Tu as 27 s. Arrête-toi devant le losange et appuie sur B.'+
+    (r.drifts+r.landings+r.passes?'\n\nVirages turbo ×'+r.drifts+' · Réceptions ×'+r.landings+' · Dépassements ×'+r.passes:''),
     'Prendre le kayak',()=>start(false),'Refaire la course',raceStart);
   }
  }
@@ -216,19 +254,76 @@ window.bacalar = (() => {
   $('#progress').style.width=pct+'%';$('.meter').setAttribute('aria-valuenow',String(pct));
   $('#stampcount').textContent=Math.min(7,r.count)+'/7 ◆ · '+Math.ceil(distance-r.z)+' m · '+Math.ceil(limit-r.t)+' s';
   $('#stamps').dataset.urgent=String(limit-r.t<7);
-  $('#jumpLabel').textContent=r.rest?r.rest.toFixed(1)+' s':'PAGAIE';
+  $('#jumpLabel').textContent=r.air&&r.air<.55&&!r.braced?'POSE':r.slingshot?'TURBO':r.rest?r.rest.toFixed(1)+' s':'PAGAIE';
   $('#actLabel').textContent='FREIN';$('#act').dataset.near='false';
   if(r.drop){
    $('#mission').textContent=r.drop.landed?(r.drop.clean?'En plein centre ! Turbo final':'Dernière ligne droite !'):'Cascade ! Vise le centre du bassin';
    $('#stampcount').textContent='CHUTE LIBRE';return
   }
-  const lead=Math.round(r.z-r.rival.z);
-  $('#mission').textContent=!s.started?'A pour partir · vise 7 portes':r.next===18&&r.count<minimum?'Pas assez de portes · 7 requises':r.z>1040&&!r.fell?'Cascade devant ! Centre le canoë':r.hit?'Choc ! A pour repartir':forks.has(r.next)?'Îlot · choisis un côté':r.air?'Envol !':(lead>=0?'Avance ':'Retard ')+Math.abs(lead)+' m · '+(r.boost?'TURBO':'Vise les flèches')
+  $('#mission').textContent=raceHint(r);
  }
+ function raceHint(r){
+  const lead=Math.round(r.z-r.rival.z);
+  if(!s.started)return 'A pour partir · vise 7 portes';
+  if(r.z>1040&&!r.fell)return 'Cascade devant ! Centre le canoë';
+  if(r.hit)return 'Choc ! A pour repartir';
+  if(r.air&&!r.braced)return r.air<.55?'A maintenant !':'Prépare la réception';
+  if(r.primed)return 'Relâche B pour repartir';
+  if(r.t<r.until)return r.call;
+  if(r.slingshot)return 'A · Turbo de sillage';
+  if(r.drafting)return 'Aspiration · suis la vedette';
+  if(forks.has(r.next))return 'Îlot · choisis un côté';
+  if(Math.abs(r.flow)>.6)return 'Rapides · B + virage, puis relâche';
+  return (lead>=0?'Avance ':'Retard ')+Math.abs(lead)+' m · '+(r.boost?'TURBO':'Vise les flèches');
+ }
+ function drawRapids(r,project){
+  const t=motionOff?0:r.t;
+  for(const [a,b,side] of rapids){
+   if(b<r.z-4||a>r.z+130)continue;
+   for(let z=b;z>=a;z-=4){
+    const d=z-r.z;
+    if(d< -3||d>126)continue;
+    const strength=Math.abs(currentAt(z));
+    const [x,y,k]=project(0,d),[,v]=project(0,d+4);
+    g.save();g.globalAlpha=strength*.47;
+    g.fillStyle=side>0?'#0068cb':'#0756a4';g.fillRect(0,v,960,y-v+1);
+    g.restore();
+    for(let i=0;i<9;i++){
+     const lane=-1.24+((i*.32+side*t*.55+3+Math.sin(z+i)*.13)%2.56+2.56)%2.56;
+     const [u,h]=project(lane,d);
+     const w=(28+13*Math.sin(z+i))*k;
+     if(u< -60||u>1020)continue;
+     line(u,h,u+side*w,h-8*k,'#ddfff4b0',3*k);
+     line(u+side*w,h-8*k,u+side*w*1.76,h,'#eafff6bc',4*k);
+     if(i%3===0)ellipse(u+side*w,h-13*k,5*k,3*k,'#e3fffd');
+    }
+    if((b-z)%16===0){
+     for(const edge of [-1,1]){
+      const [u,h]=project(edge*.94,d);
+      line(u-side*28*k,h-8*k,u+side*15*k,h-20*k,'#ffec93',8*k);
+      line(u+side*15*k,h-20*k,u-side*28*k,h-32*k,'#ffec93',8*k);
+     }
+    }
+   }
+  }
+ }
+ function raceGauge(r){
+  if(!s.started)return;
+  g.save();
+  const bar=r.air&&!r.braced?1-r.air/1.23:r.carve?Math.min(1,r.carve/.22):r.slingshot?1:r.draft;
+  const caption=r.air&&!r.braced?'RÉCEPTION':r.carve?'VIRAGE':r.slingshot?'A · TURBO':r.draft>0?'SILLAGE':r.boost?'TURBO':'CANOË';
+  g.fillStyle='#032735e0';g.fillRect(370,466,220,58);
+  g.fillStyle='#33646e';g.fillRect(384,505,192,7);
+  g.fillStyle=bar>=1||r.air&&bar>.55?'#ffe177':'#6dffdb';g.fillRect(384,505,192*(bar||Math.min(1,r.boost/2)),7);
+  g.fillStyle='#fff5d5';g.textAlign='left';g.font='800 16px system-ui';g.fillText(caption,384,493);
+  g.textAlign='right';g.fillText(Math.round(r.v*3.6)+' km/h',575,493);
+  g.restore();
+ }
+
  function racePaint(r){
   if(r.drop){falls(r);return}
   const calm=motionOff,speed=calm?0:Math.min(1,r.v/45),fly=calm?0:Math.sin(Math.PI*r.air/1.23);
-  const horizon=159-22*speed-15*fly,near=425-27*speed,focal=13-5*speed;
+  const horizon=159-22*speed-15*fly,near=386-21*speed,focal=13-5*speed;
   const bend=d=>Math.sin(r.z*.016+d*.016)*.78-Math.sin(r.z*.016)*.78;
   const project=(x,d)=>{
    const q=focal/(focal+d);
@@ -247,6 +342,7 @@ window.bacalar = (() => {
    const [u,v,q]=project(x,d),[a,b]=project(x,d+.8+speed*2.7);
    line(u,v,a,b,i%5?'#cefff961':'#fff8cdba',.4+q*2)
   }
+  drawRapids(r,project);
   // Layered banks move with the course. The foreground rushes past the camera.
   for(let i=36;i>=-2;i--){
    const d=i*4-r.z%4;
@@ -271,6 +367,27 @@ window.bacalar = (() => {
     sceneProp(n%3?2:3,x+side*35*k,y+4*k,(64+seed*95)*k,n,flip);
     if(k>.21)ellipse(x,y+5*k,48*k,4*k,'#dafee68a');
    }
+  }
+  for(const z of [166,525,891]){
+   const d=z-r.z;
+   if(d< -2||d>126)continue;
+   const [u,v,k]=project(0,d);
+   g.save();g.translate(u,v);g.scale(k,k);
+   for(const side of [-1,1]){
+    for(let i=0;i<5;i++){
+     const x=side*523;
+     g.fillStyle=i%2?'#966345':'#ba8951';g.fillRect(x-48,-(i+1)*76,96,75);
+     line(x-48,-i*76,x+48,-i*76,'#fed287',7);
+     polygon([[x-25,-38-i*76],[x,-65-i*76],[x+25,-38-i*76],[x,-11-i*76]],'#1b705b')
+    }
+    sceneProp(2,side*517,-360,185,z,side>0)
+   }
+   for(let j=0;j<20;j++){
+    const x=-520+j*52,y=-352+67*Math.sin(j*Math.PI/20),b=-352+67*Math.sin((j+1)*Math.PI/20);
+    line(x,y,x+52,b,'#562d37',6);
+    polygon([[x,y],[x+48,b],[x+24,y+46+(motionOff?0:Math.sin(r.t*5+j)*7)]],['#ff6947','#ffcf51','#17bda3','#fff6bd'][j%4])
+   }
+   g.restore();
   }
   if(!r.fell&&r.z>1000){
    const [u,v,q]=project(0,1105-r.z);
@@ -323,6 +440,17 @@ window.bacalar = (() => {
    line(b-25*z,c-65*z,b+25*z,c-19*z,'#ff5942',14*z);line(b+25*z,c-65*z,b-25*z,c-19*z,'#ff5942',14*z)
   }
   const delta=r.rival.z-r.z;
+  if(delta>1&&delta<60){
+   for(let j=12;j>0;j--){
+    const d=delta-j*2.7;
+    if(d<0)continue;
+    for(const side of [-1,1]){
+     const [a,b,k]=project(r.rival.x+side*(.10+j*.017),d);
+     const [u,v]=project(r.rival.x+side*(.08+j*.017),d+2.7);
+     line(a,b,u,v,r.drafting?'#fff39c':'#d7ffff92',k*9);
+    }
+   }
+  }
   if(delta> -5&&delta<130){
    const [x,y,k]=project(r.rival.x,Math.max(-2,delta));
    g.save();g.translate(x,y);g.scale(k,k);
@@ -333,20 +461,37 @@ window.bacalar = (() => {
    for(const j of [-1,1]){ellipse(42*j,-17,9,6,'#ffe48e');line(45*j,0,85*j,78,'#e7ffffaa',7)}
    g.restore()
   }
-  const x=480+r.x*87,y=near+10;
+  const x=480+r.x*87,y=near+10+(calm||fly?0:Math.abs(r.flow)*Math.sin(r.z*.79)*5);
+  if(!calm&&r.land>0){
+   const f=1-r.land/.58;
+   for(let i=0;i<42;i++){
+    const side=i%2?1:-1,dx=side*(60+f*(75+i*3));
+    ellipse(x+dx,y+17-4*f*(1-f)*(56+rand(i)*98),3+rand(i)*4,5,'#ceffffce')
+   }
+  }
   ellipse(x,y,61+fly*12,32,'#062a415e');
   if(!fly&&s.started)for(let i=0;i<54;i++){
    const p=(r.z*.09+i*.381)%1,j=i%2?1:-1;
    const a=x+j*(36+p*(73+i%19*4)),b=y+p*139-39*Math.sin(p*3.14);
    line(a,b,a+j*(9+28*speed),b+21,'#e0ffffaf',2+i%5)
   }
-  g.save();g.translate(x,y-99*fly);g.rotate(calm?0:r.dx*.056+.03*Math.sin(r.t*7));
+  g.save();g.translate(x,y-99*fly);g.rotate(calm?0:r.dx*(r.carve?.113:.067)+.03*Math.sin(r.t*7));
   paddling.canoe(r,r.air>0);
+  if(r.carve&&!calm){
+   const side=Math.sign(r.dx);
+   line(33*side,24,106*side,69,'#50363c',7);
+   line(97*side,62,119*side,80,'#ffd56a',15);
+   for(let j=0;j<20;j++){
+    const q=(r.t*2+j*.371)%1;
+    ellipse(side*(105+q*(32+j*5)),72-100*q*(1-q)+j*2,4,2,'#d7fff1cc');
+   }
+  }
   g.restore();
   if(r.boost&&!calm)for(let i=0;i<42;i++){
    const a=i*2.4,k=.64+.45*((i*.17+r.t*1.75)%1),u=Math.cos(a)*620,v=Math.sin(a)*372;
    line(480+k*u,238+k*v,480+(k+.25)*u,238+(k+.25)*v,'#fffdd96a',1+i%3)
   }
+  raceGauge(r);
   if(r.hit||r.land){g.fillStyle=r.hit?'#fa491227':'#cbffff38';g.fillRect(0,0,W,H)}
   g.restore()
  }
@@ -367,7 +512,7 @@ window.bacalar = (() => {
   s=run(relay);display('screen');
   panel('BACALAR · NIVEAU 1 / 3','La Course à la barge',
    saved?'La vedette est distancée. Pagaie à droite vers le quai, ralentis devant le losange et appuie sur B.':
-   'Traverse 7 portes pour charger la balise et arrive avant la vedette rouge en moins de 44 s.\n\nA pour partir et accélérer, joystick pour tourner, B pour freiner. Aux îlots, choisis ta porte. Les fanions dorés donnent plus de turbo.',
+   'Bats la vedette rouge en 44 s et franchis au moins 7 portes. A pour pagayer, joystick pour tourner.\n\nSuis son sillage pour charger le turbo. Dans les rapides, tourne en tenant B puis relâche pour accélérer.',
    saved?(relay?'Reprendre à la balise':'Rejoindre le quai'):'Embarquer avec '+(hero?'Clara':'Camille'),saved?()=>start(relay):raceStart,
    saved?'Refaire la course':'Embarquer avec '+(hero?'Camille':'Clara'),()=>{if(!saved)hero=1-hero;raceStart()});
   hud();
@@ -383,7 +528,7 @@ window.bacalar = (() => {
  function pause() {
   if (window.bacalarTrail?.active()) return window.bacalarTrail.pause();
   display('pause');
-  if(s.race)return panel('BACALAR · PAUSE','La course en canoë','Gauche et droite pour viser les flèches. A accélère et B freine. Passe 7 portes et bats la vedette en moins de 44 secondes.','Reprendre',()=>{display('play',12);window.mietteAudio?.setScene(12);hud()},'Retour au carnet',()=>window.mietteChapters.open(4));
+  if(s.race)return panel('BACALAR · PAUSE','La course en canoë','A pour accélérer ou activer le turbo de sillage. Après un tremplin, retouche A juste avant de toucher l’eau. B freine et permet de serrer le virage. Passe 7 portes en 44 s et bats la vedette.','Reprendre',()=>{display('play',12);window.mietteAudio?.setScene(12);hud()},'Retour au carnet',()=>window.mietteChapters.open(4));
   panel('BACALAR · PAUSE', 'Une pause sur la lagune',
    'Joystick pour pagayer dans les deux axes. A donne un coup de pagaie puissant. B inspecte la caisse à portée quand le kayak ralentit.\n\nClavier · flèches, espace et E.',
    'Reprendre', () => { display('play'); hud(); }, 'Retour à l’accueil', menu);
@@ -466,7 +611,16 @@ window.bacalar = (() => {
  function jump() {
   if (window.bacalarTrail?.active()) return window.bacalarTrail.jump();
   if(s.race?.drop)return;
-  if(s.race){s.started=true;if(!s.race.rest){s.race.boost=1.1;s.race.rest=3;window.mietteAudio?.effect?.("stroke");playTone(196,.26,"sine",.07)}return}
+  if(s.race){
+   const r=s.race;s.started=true;
+   if(r.air>0&&r.air<.55&&!r.braced){
+    r.braced=true;r.landings++;r.boost=2.15;r.rest=0;streak(r,'Réception turbo !');playTone(880,.2,'sine',.08);return
+   }
+   if(r.slingshot&&!r.air){
+    r.slingshot=false;r.draft=0;r.burst=2;r.boost=2;r.rest=2;
+    streak(r,'Aspiration !');window.mietteAudio?.effect?.('boost');return
+   }
+   if(!s.race.rest){s.race.boost=1.1;s.race.rest=3;window.mietteAudio?.effect?.("stroke");playTone(196,.26,"sine",.07)}return}
   if (s.cooldown > 0 || s.x > finishX - 135) return;
   s.started = true;
   s.surge = .63;
@@ -523,18 +677,26 @@ window.bacalar = (() => {
   s.slow = shallows.some(bank => Math.hypot((s.x - bank.x) / bank.rx, (s.y - bank.y) / bank.ry) < 1);
   const landing = s.x > finishX - 135;
   const base = landing ? 92 : s.slow ? 57 : s.y < 296 ? 159 : 131;
-  const speed = base + (s.surge > 0 && !s.slow && !landing ? 105 : 0);
+  s.wakeBoost=Math.max(0,s.wakeBoost-dt);
+  const speed = base + (s.surge > 0 && !s.slow && !landing ? 105 : 0)+(s.wakeBoost&&!landing&&!s.slow?85:0);
   const thrust = s.surge > 0 && !landing && Math.abs(dx) + Math.abs(dy) < .12 ? s.face : dx / length;
   if (Math.abs(dx) > .15) s.face = Math.sign(dx);
   const ease = 1 - Math.exp(-dt * (landing ? 9 : 6));
   s.vx = lerp(s.vx, thrust * speed, ease);
   s.vy = lerp(s.vy, dy * Math.min(speed, 154) / length, ease);
   paddling.advance(s,dt,s.vx,s.vy);
+  const oldX=s.x;
   s.x = clip(s.x + s.vx * dt, 80, finishX - 16);
   s.y = clip(s.y + s.vy * dt, 199, 426);
 
+  streams.forEach(([x,y],i)=>{
+   if(!(s.streams&(1<<i))&&oldX<x&&s.x>=x&&Math.abs(s.y-y)<34){
+    s.streams|=1<<i;s.wakeBoost=1.34;s.cooldown=0;hint('Courant turquoise · pagaie prête !',1.25);
+    window.mietteAudio?.effect?.('boost');playTone(740,.2,'sine',.08)
+   }
+  });
   if (s.impact === 0 && wakes.some(wake => Math.abs(s.x - wake.x) < 36 && Math.abs(s.y - skiffY(wake)) < 22)) {
-   s.impact = 1.10;
+   s.impact = 1.10;s.wakeBoost=0;
    s.surge = 0;
    s.remaining -= 2;
    s.vx = -125;
@@ -713,12 +875,25 @@ window.bacalar = (() => {
   shallows.forEach(shoal);
   if (s.camera < 415) {
    const x = 440 - s.camera;
-   label('CHENAL RAPIDE', x, 203, '#fae5a5');
+   label('CHENAL RAPIDE', x, 164, '#fae5a5');
    label('RIVE ABRITÉE', x, 454, '#b8f4d6');
   }
   if (relayX - s.camera > -20 && relayX - s.camera < W + 20) {
    buoy(relayX - s.camera, 278, s.relay);
-   label('BALISE DE REPRISE', relayX - s.camera, 232, s.relay ? '#b9f6c6' : '#fae5a5');
+   label('BALISE DE REPRISE', relayX - s.camera, 163, s.relay ? '#b9f6c6' : '#fae5a5');
+  }
+  streams.forEach(([x,y],i)=>{
+   const u=x-s.camera;
+   if(u< -100||u>W+100||s.streams&(1<<i))return;
+   ellipse(u,y,76,34,'#0a4358a8');ellipse(u,y,70,30,'#16d5d9bb');
+   for(let j=-1;j<=1;j++){
+    const a=u+j*28+(motionOff?0:Math.sin(s.time*6)*5);
+    line(a-9,y-14,a+7,y,'#f9ffe5',6);line(a-9,y+14,a+7,y,'#f9ffe5',6)
+   }
+  });
+  if(s.wakeBoost&&!motionOff)for(let j=0;j<30;j++){
+   const k=(s.time*1.6+j*.37)%1,x=s.x-s.camera-s.face*(52+135*k),y=s.y+(j%2?1:-1)*(9+19*k);
+   line(x,y,x-s.face*(10+j),y,'#adfffabb',1+j%4)
   }
   wakes.forEach(skiff);
   dock();

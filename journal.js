@@ -36,7 +36,7 @@ window.mietteChapters = (() => {
    number: 'IV', location: 'Bacalar', title: 'Les Caisses de l’aube',
    pitch: 'La barge du Collectionneur emporte les cartes originales. Sa trace mène de la lagune aux archives de San Felipe.',
    levels: [
-    ['La Course à la barge', 'Sprint en canoë et course au quai', () => window.bacalar.intro(), () => window.bacalarTrail.unlocked(1), () => window.bacalarTrail.completed(1)],
+    ['La Course à la barge', 'Rapides en canoë et relais en kayak', () => window.bacalar.intro(), () => window.bacalarTrail.unlocked(1), () => window.bacalarTrail.completed(1)],
     ['Les Chenaux des sept couleurs', 'Lire les courants et la carte', () => window.bacalarTrail.open(2), () => window.bacalarTrail.unlocked(2), () => window.bacalarTrail.completed(2)],
     ['Les Archives du fort', 'Deux personnages et deux grilles', () => window.bacalarTrail.open(3), () => window.bacalarTrail.unlocked(3), () => window.bacalarTrail.completed(3)]
    ]
@@ -45,7 +45,7 @@ window.mietteChapters = (() => {
    number: 'V', location: 'Puerto Morelos', title: 'Le Récif des couleurs',
    pitch: 'Le registre de Bacalar donne une adresse au bord du récif. Sous l’eau, trois fanaux portent les traces d’une livraison du Collectionneur.',
    levels: [
-    ['Les Fanaux sous l’eau', 'Nager entre les courants et les cloches d’air', () => window.mietteReef.intro(), () => window.mietteReef.unlocked(), () => window.mietteReef.completed(), 'Terminer Bacalar'],
+    ['Les Fanaux sous l’eau', 'Suivre la manta et rallumer les trois fanaux', () => window.mietteReef.intro(), () => window.mietteReef.unlocked(), () => window.mietteReef.completed(), 'Terminer Bacalar'],
     ['Les Guetteurs de la jetée', 'Lire les fanions et suivre la navette',
      () => window.puertoFinale.open(2), () => window.puertoFinale.unlocked(2), () => window.puertoFinale.completed(2), 'Terminer les Fanaux'],
     ['La Vente des couleurs', 'Deux personnages et trois vitrines contre la montre',
@@ -297,5 +297,6 @@ window.mietteChapters = (() => {
 
  $('#audioCheck').onclick=()=>window.mietteAudio?.diagnostic?.();
  if(window.mietteFree&&query.get('chapitre')==='4')remember('4-0');
+ if(window.mietteFree&&query.get('chapitre')==='5')remember('5-0');
  return { entered,remember,open,refreshContinue,resumeAvailable,continueAdventure:()=>next().run() };
 })();
