@@ -23,6 +23,20 @@ window.holbox = (() => {
   {x:638,y:213,label:'Vert de Cobá',ink:'#baf4a5',hold:.86},
   {x:509,y:334,label:'Bleu du large',ink:'#a0e9ff',hold:1.04}
  ];
+ // Each crest opens a shortcut to the following buoy. The old route stays open.
+ const crests=[{x:216,y:304},{x:535,y:319},{x:956,y:339}];
+ const pools=[{x:222,y:353},{x:548,y:286},{x:932,y:313}];
+ const flight=.82, glide=1.22;
+ function launchPoint(){
+  if(stage===1){
+   const wave=crests[s.marks.length];
+   return wave&&!s.used.includes(wave)&&near(wave,47)?wave:null;
+  }
+  return stage===2?pools.find(p=>near(p,49)&&!s.used.includes(p)):null;
+ }
+ function inTune(){
+  return s.readyAt!=null&&s.time-s.readyAt<=.55;
+ }
  const dock = {x:1658,y:332};
  const launch = {x:92,y:325};
  const stick = $('#stick');
@@ -45,9 +59,9 @@ window.holbox = (() => {
   reset();
   display('screen');
   const story = [
-   'Miette a reconnu Holbox sur le dessin. Dans la brume, sa silhouette apparaît au-dessus des balises. Suis-les dans l’ordre et utilise B quand chaque symbole réapparaît. A donne un coup de pagaie puissant.',
-   'La lentille de la tour est brisée. Deux éclats suffisent à la réparer. Cherche les reflets dans la mangrove, contourne les racines et ralentis avant de récupérer un éclat avec B. Les courants changent entre les passages.',
-   'Le Collectionneur attend dans la tour. Inès remet les éclats dans la lanterne et lui tend les cartes. Avec le joystick, vise chaque couleur dans l’ordre annoncé. A ouvre le volet un instant. Garde la visée sur la couleur et appuie sur B quand elle est stable.'
+   'Miette survole la passe. Suis les balises dans l’ordre et confirme chaque symbole visible avec B. Appuie sur A sur une vague dorée pour décoller et dissiper la brume à la réception.',
+   'Deux éclats suffisent à réparer la lentille. Sur une spirale turquoise, appuie sur A pour glisser sur les racines. Ralentis près des reflets et prends les éclats avec B.',
+   'Inès remet la lentille en place. Vise chaque couleur au joystick, ouvre le volet avec A et reste stable. Fixe la couleur avec B dès que le cercle devient doré. Trois accords parfaits révèlent une constellation.'
   ];
   panel('HOLBOX · NIVEAU '+stage+' / 3',titles[stage-1],story[stage-1],
    saved?'Reprendre': ['Embarquer','Entrer dans la mangrove','Allumer la lanterne'][stage-1],()=>start(saved),'Retour au chapitre',back);
@@ -56,6 +70,7 @@ window.holbox = (() => {
 
  function reset() {
   s = {x:stage===3?480:launch.x,y:stage===3?260:launch.y,vx:0,vy:0,face:1,camera:0,time:0,
+   lift:0,shield:0,used:[],clearUntil:0,leaps:0,perfect:0,readyAt:null,splash:null,
    marks:[],rest:launch,recoveries:0,turbo:0,cooldown:0,contact:0,exposed:0,hold:0,note:'',until:0};
  }
 
@@ -135,7 +150,7 @@ window.holbox = (() => {
    'Le Collectionneur regarde les trois faisceaux balayer la baie. Il ouvre son dernier coffre et rend les cartes qu’il gardait encore. Sur la plage, Camille et Clara reconnaissent un battement d’ailes. Miette les a retrouvées.'
   ];
   panel(stage===3?'HOLBOX · CHAPITRE VI TERMINÉ':'HOLBOX · NIVEAU TERMINÉ',
-   ['L’île réapparaît','La lentille retrouvée','Les couleurs rentrent à la maison'][stage-1],endings[stage-1],
+   ['L’île réapparaît','La lentille retrouvée','Les couleurs rentrent à la maison'][stage-1],endings[stage-1]+'\n\n'+['Vagues franchies · '+s.leaps+' / 3','Glissades lumineuses · '+s.used.length+' / 3','Accords parfaits · '+s.perfect+' / 3'][stage-1],
    stage===3?(window.mietteEpilogue?'Jouer l’épilogue':'Retour au carnet'):['Entrer dans la mangrove','Monter à la tour'][stage-1],
    stage===3?(window.mietteEpilogue?.open||back):()=>open(stage+1,true),
    stage===3?'Rejouer le Feu des couleurs':'Retour au chapitre',stage===3?start:back);
@@ -145,7 +160,7 @@ window.holbox = (() => {
 
  function say(note,duration=2.6){s.note=note;s.until=s.time+duration;}
  function near(point,radius){return Math.hypot(s.x-point.x,s.y-point.y)<=radius;}
- function fog(point){return (s.time+point.phase)%6.2>3.1;}
+ function fog(point){return s.time>=s.clearUntil&&(s.time+point.phase)%6.2>3.1;}
  function activeStar(){return stars[s.marks.length];}
  function mark(point){
   s.marks.push(point);
@@ -160,11 +175,18 @@ window.holbox = (() => {
    if(!star)return;
    if(s.exposed<=s.time){say('Ouvre le volet avec A avant de fixer la couleur.');return;}
    if(s.hold<star.hold){say('Stabilise le halo sur la bonne couleur.');return;}
+   const tuned=inTune();
+   if(tuned){
+    s.perfect++;
+    playTone(784+s.perfect*80,.52,'sine',.065,.12);
+   }
+   s.readyAt=null;
    mark(star);
    s.exposed=s.hold=0;
-   if(s.marks.length===stars.length)finish();else say(star.label+' libéré.');
+   if(s.marks.length===stars.length)finish();else say(tuned?'Accord parfait · '+star.label:star.label+' libéré.',1.2);
    return;
   }
+  if(s.lift>0){say('B à la réception',.5);return;}
   if(near(dock,61)){
    const count=stage===1?3:2;
    if(s.marks.length>=count)finish();else say(stage===1?'Il reste des balises à confirmer.':'Deux éclats sont nécessaires à la lanterne.');
@@ -185,6 +207,21 @@ window.holbox = (() => {
    if(s.exposed>s.time)return;
    s.exposed=s.time+3.4;s.hold=0;
    playTone(278,.18,'triangle',.056);
+   return;
+  }
+  if(s.lift>0||s.shield>0)return;
+  const point=launchPoint();
+  if(point){
+   s.turbo=0;s.cooldown=0;s.face=1;s.vx=270;
+   if(stage===1){
+    s.lift=flight;s.used.push(point);
+    playTone(392,.25,'sine',.07);
+    playTone(659,.3,'sine',.06,.12);
+   }else{
+    s.shield=glide;s.used.push(point);
+    playTone(523,.4,'triangle',.07);
+    playTone(784,.34,'triangle',.07,.15);
+   }
    return;
   }
   if(s.cooldown>0)return;
@@ -211,6 +248,11 @@ window.holbox = (() => {
    if(!target)return;
    s.hold=s.exposed>s.time&&near(target,33)&&Math.hypot(x,y)<.22 ?
     Math.min(target.hold,s.hold+dt):Math.max(0,s.hold-dt*4);
+   if(s.hold<target.hold)s.readyAt=null;
+   else if(s.readyAt==null){
+    s.readyAt=s.time;
+    playTone(523+s.marks.length*88,.19,'sine',.075);
+   }
    return;
   }
   const pos=stage===1?[310,240]:[720,438];
@@ -218,16 +260,32 @@ window.holbox = (() => {
   s.turbo=Math.max(0,s.turbo-dt);s.cooldown=Math.max(0,s.cooldown-dt);s.contact=Math.max(0,s.contact-dt);
   const next=buoys[s.marks.length];
   const limit=stage===1&&next?next.x+155:1740;
-  const speed=s.turbo>0?228:151;
+  const speed=s.shield>0?265:s.turbo>0?228:151;
   const current=stage===2&&s.x>300&&s.y>230?Math.sin(s.x/195+s.time*1.1)*34:0;
   const mul=1-Math.exp(-dt*7);
   const thrust=s.turbo>0&&Math.abs(x)+Math.abs(y)<.12?s.face:x/length;
   if(Math.abs(x)>.15)s.face=Math.sign(x);
   s.vx=lerp(s.vx,thrust*speed,mul);s.vy=lerp(s.vy,y*156/length+current,mul);
-  paddling.advance(s,dt,s.vx,s.vy);
+  if(s.lift>0){
+   s.vx=262;
+   // With the stick released, follow the crest's axis. Steering takes priority.
+   if(Math.hypot(x,y)<.12)s.vy=(crests[s.marks.length].y-s.y)*3;
+   s.lift=Math.max(0,s.lift-dt);
+   if(!s.lift){
+    s.leaps++;s.clearUntil=s.time+3.2;
+    s.splash={x:s.x,y:s.y,t:s.time};
+    s.vx*=.35;
+    playTone(155,.32,'triangle',.085);
+   }
+  }
+  if(s.shield>0){
+   s.shield=Math.max(0,s.shield-dt);
+   if(Math.abs(x)+Math.abs(y)<.12)s.vx=265;
+  }
+  if(!s.lift)paddling.advance(s,dt,s.vx,s.vy);
   s.x=clip(s.x+s.vx*dt,78,limit);s.y=clip(s.y+s.vy*dt,224,448);
   const inBank=blocks.some(b=>Math.hypot((s.x-b.x)/b.rx,(s.y-b.y)/b.ry)<.86);
-  if(inBank&&s.contact<=0){
+  if(inBank&&!s.lift&&!s.shield&&s.contact<=0){
    s.contact=1.4;s.recoveries++;s.turbo=0;s.vx=s.vy=0;
    if(stage===2){s.x=s.rest.x;s.y=s.rest.y;say('Racines. Retour au dernier abri, éclats conservés.');}
    else {s.x=Math.max(78,s.x-52);say('Haut-fond. Contourne les bancs clairs.');}
@@ -254,7 +312,7 @@ window.holbox = (() => {
   $('.meter').setAttribute('aria-valuenow',String(Math.round(progress)));
   $('#stamps').dataset.urgent='false';
   const unit=['BALISES','ÉCLATS','COULEURS'][stage-1];
-  const count=Math.min(s.marks.length,total)+' / '+total+' '+unit;
+  const count=s.marks.length+' / '+(stage===2&&s.marks.length===3?3:total)+' '+unit;
   if($('#stampcount').textContent!==count)$('#stampcount').textContent=count;
   if(s.finale!=null){
    $('#jumpLabel').textContent='REVOIR';
@@ -264,16 +322,22 @@ window.holbox = (() => {
    if($('#mission').textContent!==line)$('#mission').textContent=line;
    return;
   }
-  $('#jumpLabel').textContent=stage===3?'VOLET':'PAGAIE';
+  const pad=launchPoint();
+  $('#jumpLabel').textContent=stage===3?'VOLET':pad?(stage===1?'SAUT':'GLISSE'):'PAGAIE';
   $('#actLabel').textContent=stage===3?'FIXER':stage===1?'CONFIRMER':'PRENDRE';
   const ready=stage===3?open&&target&&s.hold>=target.hold:stage===1?
-   target?near(target,52)&&!fog(target):near(dock,61):
-   mirrors.some(p=>near(p,52)&&!s.marks.includes(p))||near(dock,61);
+   target?!s.lift&&near(target,52)&&!fog(target):near(dock,61):
+   (Math.hypot(s.vx,s.vy)<=79&&mirrors.some(p=>near(p,52)&&!s.marks.includes(p)))||near(dock,61);
   $('#act').dataset.near=String(Boolean(ready));
   let mission = stage===3 ? (target ? target.label+' · '+(ready?'B pour fixer':open?'stabilise le halo':'A pour ouvrir le volet') : 'Les couleurs sont revenues') :
    stage===1 ? (target?'Prochaine balise · '+target.icon+' '+target.label:'Rejoins le débarcadère') :
-    s.marks.length>=2?'Rejoins le débarcadère ou explore le dernier reflet':'Cherche deux reflets entre les racines';
+    s.marks.length===3?'Rejoins le débarcadère':s.marks.length===2?'Rejoins le débarcadère ou explore le dernier reflet':'Cherche deux reflets entre les racines';
   if(s.time<s.until)mission=s.note;
+  if(stage===3&&ready)mission=inTune()?'B · accord parfait !':'B · fixe la couleur';
+  if(s.lift)mission='En vol · vise la balise au joystick';
+  else if(s.shield)mission='Glisse · traverse les racines';
+  else if(pad)mission=stage===1?'A · saute la vague':'A · glisse sur les racines';
+  else if(stage===1&&target&&near(target,52))mission=ready?'B · confirme '+target.label:'Attends que la brume se lève';
   if($('#mission').textContent!==mission)$('#mission').textContent=mission;
  }
 
@@ -292,6 +356,69 @@ window.holbox = (() => {
   const art=arts[stage-1];
   if(hasArt(art))g.drawImage(art,-s.camera*.145,0,stage===3?W:W+130,H);
  }
+ function drawLaunches(){
+  const t=motionOff?0:s.time;
+  for(const [i,p] of (stage===1?crests:pools).entries()){
+   const x=p.x-s.camera,y=p.y;
+   if(x<-70||x>W+70||s.used.includes(p)||stage===1&&i!==s.marks.length)continue;
+   if(stage===1){
+    const crest=7+4*Math.sin(t*5);
+    for(let j=2;j>=0;j--){
+     const u=x-j*16;
+     g.beginPath();g.moveTo(u-22,y+35);
+     g.quadraticCurveTo(u+crest,y,u-22,y-35);
+     g.quadraticCurveTo(u+44,y,u-22,y+35);
+     g.fillStyle=j?'#27c5c6ba':'#fdb543';g.fill();
+     g.strokeStyle=j?'#bcffff':'#fff4bf';g.lineWidth=3;g.stroke();
+    }
+    for(let j=0;j<12;j++)ellipse(x+rand(j)*21,y-38+rand(j+40)*76+Math.sin(j+t*4)*4,2,2,'#ffffe4');
+   }else{
+    ellipse(x,y,50,27,'#062f59bd');
+    for(let j=0;j<46;j++){
+     const a=t*3+j*.31,r=8+j*.9;
+     ellipse(x+r*Math.cos(a),y+.54*r*Math.sin(a),j%3?3:5,2.4,j%3?'#38eee6':'#baffdf');
+    }
+   }
+   if(x>55&&x<W-55&&Math.abs(s.x-p.x)<285){
+    const labelY=stage===2&&i===2?y+66:y-56;
+    caption(stage===1?'A · SAUT':'A · GLISSE',x,labelY,stage===1?'#ffe9a1':'#a3fff0');
+   }
+  }
+ }
+
+ function drawRide(){
+  const x=s.x-s.camera,y=s.y;
+  if(s.splash&&!motionOff){
+   const t=s.time-s.splash.t,u=s.splash.x-s.camera;
+   if(t<.58)for(let i=0;i<34;i++){
+    const dx=(rand(i+8)-.5)*296;
+    const h=t*(105+rand(i+23)*145-430*t);
+    if(h>0)ellipse(u+dx*t,s.splash.y-h,2.8,4,'#e1fffddd');
+   }
+  }
+  if(s.lift){
+   const a=1-s.lift/flight,h=motionOff?12:Math.sin(Math.PI*a)*89;
+   ellipse(x,y+6,44,9,'#12253a77');
+   g.save();g.translate(x,y-h);
+   if(!motionOff)g.rotate(-.43*Math.cos(a*Math.PI));
+   g.translate(-x,-y);
+   paddling.kayak({...s,face:1,strokeRings:[],paddlePower:0});
+   g.restore();
+   return;
+  }
+  if(s.shield){
+   const t=motionOff?0:s.time;
+   g.save();g.globalCompositeOperation='lighter';
+   for(let j=0;j<20;j++){
+    const u=x-s.face*j*5,v=14+Math.sin(j*.35+t*6)*4;
+    for(const dir of [-1,1])ellipse(u,y+dir*v,11-j*.45,3,'#25eec488');
+   }
+   g.restore();
+   box(x-36,y+28,72,5,'#0e2038');box(x-36,y+28,72*s.shield/glide,5,'#54ffdf');
+  }
+  paddling.kayak(s);
+ }
+
  function paintWater(){
   backdrop();
   if(stage===2){
@@ -322,6 +449,7 @@ window.holbox = (() => {
    const y=213+rand(i+145)*311;
    ln(x,y,x+12+rand(i+21)*44,y,'#b7eddb60',1.25);
   }
+  drawLaunches();
   for(const [i,b] of blocks.entries()){
    const x=b.x-s.camera;
    if(x<-100||x>W+100)continue;
@@ -385,7 +513,7 @@ window.holbox = (() => {
   for(let i=0;i<5;i++)ln(dx,dock.y-24+i*7,dx+85,dock.y-24+i*7,'#c7a67a',2);
   caption('B · DÉBARCADÈRE',dx,dock.y-142);
   const pos=stage===1?[310,240]:[720,438];mietteSecrets.paint("6-"+stage,pos[0]-s.camera,pos[1]);
-  paddling.kayak(s);
+  drawRide();
  }
 
  // The prism feeds the lantern, then the three rays fan out over the bay.
@@ -421,6 +549,18 @@ window.holbox = (() => {
     }
     g.restore();
    }
+  }
+  if(s.perfect===3&&t>2.6){
+   g.save();g.globalAlpha=smooth((t-2.6)/1.1);
+   // Miette in flight, traced in the three colours of the lantern.
+   const wing=[[0,0],[39,-36],[83,-44],[124,-32],[76,-16],[62,5],[29,14],[0,38]];
+   for(const side of [-1,1])for(let i=1;i<wing.length;i++){
+    const [a,b]=wing[i-1],[u,v]=wing[i],ink=stars[i%3].ink;
+    ln(470+a*side,190+b,470+u*side,190+v,ink,2);
+    glow(470+u*side,190+v,12,ink);
+    ellipse(470+u*side,190+v,3,3,'#fffada');
+   }
+   g.restore();
   }
   glow(x,y,55+40*Math.sin(rise*Math.PI)+sweep*18,'#ffdea4');
   ellipse(x,y,10,10,'#fff6b8');
@@ -468,6 +608,10 @@ window.holbox = (() => {
    box(400,467,160,6,'#223b50');box(400,467,160*left,6,'#ffdea3');
    caption('VOLET OUVERT',480,456);
    if(target){
+    const r=31+26*(1-s.hold/target.hold);
+    g.beginPath();g.arc(target.x,target.y,r,0,Math.PI*2);
+    g.strokeStyle=inTune()?'#ffcd4c':target.ink;g.lineWidth=inTune()?6:2;g.stroke();
+    if(inTune())caption('B · ACCORD',target.x,target.y+56,'#ffe381');
     box(s.x-38,s.y+24,76,5,'#183646');
     box(s.x-38,s.y+24,76*s.hold/target.hold,5,target.ink);
    }
@@ -483,6 +627,7 @@ window.holbox = (() => {
   }
  }
 
+ if(window.mietteFree&&query.get('chapitre')==='6')open(1);
  return {open,unlocked,completed,clear,pause,jump,tick,act,hud,
   paint:()=>stage===3?paintTower():paintWater(),snapshot:()=>({stage,...s})};
 })();

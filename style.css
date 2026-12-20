@@ -516,7 +516,7 @@ h2{font-size:clamp(30px,5vw,56px);color:var(--sun)}
  .scenes button,#journalEpilogue{min-height:40px}
 }
 
-#reefFree,#lagoonFree,#parkourFree,#surfFree,#raceCoba{width:100%;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;padding:12px 16px;margin:0 0 10px;border:1px solid #ffd78a;border-radius:10px;background:linear-gradient(100deg,#123933fa,#104437bd),url(coba-cover.webp) center 55%/cover;color:#fff4db;font:bold 16px system-ui}
+#islandFree,#reefFree,#lagoonFree,#parkourFree,#surfFree,#raceCoba{width:100%;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px;padding:12px 16px;margin:0 0 10px;border:1px solid #ffd78a;border-radius:10px;background:linear-gradient(100deg,#123933fa,#104437bd),url(coba-cover.webp) center 55%/cover;color:#fff4db;font:bold 16px system-ui}
 #parkourFree span,#surfFree span,#raceCoba span{color:#ffd78a;font-size:13px}
 #raceDialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;border:none;background:#071e24;overflow:hidden}
 #raceDialog iframe{width:100%;height:100%;border:0;display:block}
@@ -529,4 +529,5 @@ h2{font-size:clamp(30px,5vw,56px);color:var(--sun)}
 
 #lagoonFree{background:linear-gradient(100deg,#07334afa,#005f72b8),url(bacalar-vista.webp) center 55%/cover;border-color:#84eada;text-decoration:none}
 #reefFree{background:linear-gradient(100deg,#052942fa,#085177ab),url(puerto-recif.webp) center 65%/cover;border-color:#ffc875;text-decoration:none}
-#reefFree span,#lagoonFree span{color:#abffe6;font-size:13px}
+#islandFree{background:linear-gradient(100deg,#221942fa,#073f68ab),url(holbox-phare.webp) center 45%/cover;border-color:#ffcda0;text-decoration:none}
+#islandFree span,#reefFree span,#lagoonFree span{color:#abffe6;font-size:13px}

@@ -56,8 +56,8 @@ window.mietteChapters = (() => {
    number: 'VI', location: 'Holbox', title: 'L’Île aux dernières couleurs',
    pitch: 'Le dessin de Miette mène à une île dans la brume. La dernière lanterne attend que Camille, Clara et Inès lui rapportent ses couleurs.',
    levels: [
-    ['La Passe des brumes', 'Suivre les balises d’une passe en kayak', () => window.holbox.open(1), () => window.holbox.unlocked(1), () => window.holbox.completed(1), 'Terminer Puerto Morelos'],
-    ['Les Reflets de la mangrove', 'Deux éclats à récupérer entre racines et courants', () => window.holbox.open(2), () => window.holbox.unlocked(2), () => window.holbox.completed(2), 'Terminer la Passe'],
+    ['La Passe des brumes', 'Sauter les vagues et éclairer les balises', () => window.holbox.open(1), () => window.holbox.unlocked(1), () => window.holbox.completed(1), 'Terminer Puerto Morelos'],
+    ['Les Reflets de la mangrove', 'Glisser sur le plancton et retrouver deux éclats', () => window.holbox.open(2), () => window.holbox.unlocked(2), () => window.holbox.completed(2), 'Terminer la Passe'],
     ['Le Feu des couleurs', 'Ranimer trois couleurs dans la tour', () => window.holbox.open(3), () => window.holbox.unlocked(3), () => window.holbox.completed(3), 'Terminer la Mangrove']
    ]
   }
@@ -298,5 +298,6 @@ window.mietteChapters = (() => {
  $('#audioCheck').onclick=()=>window.mietteAudio?.diagnostic?.();
  if(window.mietteFree&&query.get('chapitre')==='4')remember('4-0');
  if(window.mietteFree&&query.get('chapitre')==='5')remember('5-0');
+ if(window.mietteFree&&query.get('chapitre')==='6')remember('6-0');
  return { entered,remember,open,refreshContinue,resumeAvailable,continueAdventure:()=>next().run() };
 })();
