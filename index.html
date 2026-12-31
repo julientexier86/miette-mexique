@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="111.0">
+    <meta name="miette-build" content="112">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -546,13 +546,37 @@
       #game.alarm{box-shadow:inset 0 0 44px #ff321788}
       @media(max-width:570px){#mirror{bottom:calc(var(--bottom) + 116px);width:148px;height:53px}}
       @media(max-width:570px) and (orientation:landscape){#mirror{bottom:var(--bottom);width:128px;height:45px}}
+      .garden #trail {
+        background:transparent; width:clamp(104px,19vmin,153px);left:32%;aspect-ratio:1; height:auto;
+        border-radius:50%;bottom:var(--bottom);filter:drop-shadow(0 3px 8px #2b125266);
+      }
+      .garden #status,.garden #timer,.garden #toast {background:#27193de8}
+      .garden #slide {background:#492960ee;border-color:#ffc4fb;min-height:44px;min-width:72px}
+      .garden #slide.cool {opacity:.55}
+      .garden #pace {font-size:12px}
+      .garden #oldGarden {font-size:12px;padding:4px 10px;min-height:34px}
+      .garden #timer {color:#ffd981}
+      .garden #task {font-size:14px}
+      .garden #toast {top:calc(var(--top) + 77px)}
+      .garden #game.alarm {box-shadow:inset 0 0 56px #ff3046b3}
+      @media(max-width:900px){.garden #toast{top:calc(var(--top) + 77px);font-size:12px}}
+      @media(orientation:portrait){
+        .garden #trail{bottom:calc(var(--bottom) + 119px);left:var(--edge);transform:none}
+        .garden #toast {top:calc(var(--top) + 135px)}
+        .garden #slide{bottom:calc(var(--bottom) + 116px)}
+      }
+      @media(max-width:1000px) and (orientation:landscape){
+        .garden #trail{width:93px}
+        .garden #slide{bottom:calc(var(--bottom) + 86px)}
+        .garden #status{max-width:48vw}
+      }
     </style>
   </head>
   <body>
     <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
     <main id="intro">
       <section>
-        <small>Mexique 2027 · Renaissance 3D · V111</small>
+        <small>Mexique 2027 · Renaissance 3D · V112</small>
         <h1>La poursuite<br />de <em>Miette</em></h1>
         <small id="place"></small>
         <strong id="mission">Chargement du voyage…</strong>
@@ -564,7 +588,7 @@
         </div>
         <div id="tips"></div>
         <div id="storage" hidden></div>
-        <a id="classic" href="./classique.html">Version classique</a>
+        <a id="oldGarden" hidden href="?n=5&amp;piste=111">Reprendre ma piste V111</a> <a id="classic" href="./classique.html">Version classique</a>
       </section>
     </main>
     <div id="game" hidden>
@@ -627,7 +651,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=111.0"></script>
-    <script src="./renaissance.js?v=111.0" onerror="fault()"></script>
+    <script src="./journey.js?v=112"></script>
+    <script src="./renaissance.js?v=112" onerror="fault()"></script>
   </body>
 </html>
