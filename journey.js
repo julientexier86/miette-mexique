@@ -159,11 +159,11 @@ const journey = (() => {
         d.wins[id] ??= 0;
         d.explored ??= {};
         if (result.finale?.finishTime) {
-          d.escapes ??= {};
+          d.sportFinals ??= {};
           const time = Number(result.finale.finishTime.toFixed(2)),
-            last = d.escapes[id];
+            last = d.sportFinals[id];
           if (!last || time < last.time)
-            d.escapes[id] = { time, path: result.finale.choices.slice() };
+            d.sportFinals[id] = { time, path: result.finale.choices.slice() };
         }
         const old = d.explored[id];
         d.explored[id] = {
@@ -214,7 +214,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   let request = 0,
     attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build !== "116" || confirmed) return;
+    if (e.data?.build !== "117" || confirmed) return;
     if (e.data.assetError)
       indicator.textContent =
         "Installation interrompue · Rouvre le jeu en ligne";
@@ -236,9 +236,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       if (token !== request || worker !== navigator.serviceWorker.controller)
         return;
       clearTimeout(retry);
-      confirmed = data.build === "116" && data.complete ? worker : null;
+      confirmed = data.build === "117" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "116" && data.complete
+        data.build === "117" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };

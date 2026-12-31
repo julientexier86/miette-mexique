@@ -2689,32 +2689,125 @@ function createGarden(saved) {
 if (typeof module !== "undefined") module.exports = createGarden;
 
 ;
-// Three pairs of real walkable ribbons. A fork is a physical split, not a lane selector.
-// s = -z. The renderer, collision tests and compass all use these same cross sections.
+// The same cross sections drive navigation, rendering and collision. Distance s = -z.
 function createEscape(g, thrill, perils) {
   const { sin, cos, hypot, PI, abs, min, max, exp, atan2, floor } = Math;
   const chapter = g.n / 3 - 1;
-  const [name, L, pattern, dip, amp, fall, pace] = [
-    ["Le dernier soleil", 76, -1, 3, 3.8, "Colonnes", 9.6],
-    ["La canopée brisée", 80, 1, 7, 5.6, "Troncs", 10],
-    ["La jetée engloutie", 80, -1, 1, 1.4, "Mâts", 10.35],
-    ["La rupture du fort", 84, 1, 5, 4.2, "Remparts", 10.6],
-    ["La rue des tempêtes", 76, 1, 2, 2.4, "Échoppes", 10.85],
-    ["Le dernier faisceau", 88, -1, 6, 6.2, "Arches", 11.15],
+  const [name, sport, L, pattern, dip, amp, fall, pace, buttons, tip] = [
+    [
+      "Les toits de Valladolid",
+      "Parkour",
+      78,
+      -1,
+      3,
+      3.8,
+      "Clochers",
+      9.6,
+      ["Saut", "Câble"],
+      "Saute les murets avec A. Sur l’or, saisis la tyrolienne avec B pour traverser la rue.",
+    ],
+    [
+      "La descente de Cobá",
+      "VTT",
+      116,
+      1,
+      16,
+      6.6,
+      "Troncs",
+      16.5,
+      ["Envol", "Dérape"],
+      "Tiens B dans un virage puis relâche pour accélérer. Sur l’or, saute avec A au bord du tremplin.",
+    ],
+    [
+      "La gauche de Tulum",
+      "Surf",
+      108,
+      -1,
+      0,
+      1.4,
+      "Déferlante",
+      14.4,
+      ["Aérien", "Baisse"],
+      "Tape trois fois A pour prendre la vague. Or, tiens B dans le tube. Azur, décolle avec A sur la mousse.",
+    ],
+    [
+      "Les cascades de Bacalar",
+      "Canoë",
+      110,
+      1,
+      18,
+      4.2,
+      "Rapides",
+      13.5,
+      ["Gauche", "Droite"],
+      "Alterne A et B pour pagayer à deux. Enchaîne trois coups avant chaque porte et vise entre les fanions.",
+    ],
+    [
+      "Les arches de Puerto Morelos",
+      "Plongée",
+      82,
+      1,
+      0,
+      2.4,
+      "Courant",
+      9.7,
+      ["Monte", "Plonge"],
+      "Tiens A pour remonter, B pour plonger. Traverse un anneau par récif à la bonne profondeur pour respirer.",
+    ],
+    [
+      "Le dernier faisceau",
+      "Kayak",
+      99,
+      -1,
+      0,
+      3.2,
+      "Tempête",
+      12.5,
+      ["Percée", "Balise"],
+      "Avec B, allume une balise par passage. Puis perce la vague avec A pour rester à flot.",
+    ],
   ][chapter];
+  const [park, bike, surf, canoe, dive, kayak] = [0, 1, 2, 3, 4, 5].map(
+    (c) => c === chapter,
+  );
+  const water = chapter >= 2;
   const finish = 3 * L + 14;
   const clamp = (x) => max(0, min(1, x));
   const fork = (s) => max(0, min(2, floor(s / L)));
   const cut = (i) => pattern * (i === 1 ? -1 : 1);
   const grade = (s) => {
     const t = s / L;
+    if (canoe) {
+      // Three distinct lips. The keel and the camera meet the same waterfall.
+      let y = -0.025 * s;
+      for (let j = 0; j < 3; j++)
+        y -= (11 + 4 * j) * (0.5 + 0.5 * Math.tanh((s - (j + 0.65) * L) / 5.9));
+      return y;
+    }
+    if (water) return 0;
     return (
       -dip * t +
       amp * sin(PI * t) * (chapter === 1 ? cos(PI * t) : 1) +
       1.2 * sin(PI * t * 2)
     );
   };
-  const width = (i, side) => (side === cut(i) ? 3.85 : 5.35);
+  function surface(x, s, t = g.time) {
+    if (dive) return 0;
+    const ripple =
+      0.137 * sin(x * 0.59 + s * 0.56 - t * 3.1) +
+      0.094 * cos(x * 0.78 - s * 0.94 + t * 2.7);
+    if (canoe) return grade(s) + ripple + 0.28 * sin(0.31 * s - t * 3);
+    if (surf)
+      return (
+        ripple +
+        1.24 * sin(0.205 * x + 0.165 * s - t * 2.4) +
+        0.48 * cos(0.28 * x - 0.117 * s + t * 1.6)
+      );
+    const crest = exp(-(((s - (fork(s) + 0.614) * L) * 0.24) ** 2));
+    return ripple + 0.35 * cos(0.24 * s - 0.3 * x - t * 2.4) + crest * 2.4;
+  }
+  const width = (i, side) =>
+    water ? (side === cut(i) ? 6.9 : 8.7) : side === cut(i) ? 3.85 : 5.35;
   function ribbon(s, side) {
     const i = fork(s),
       f = clamp(s / L - i),
@@ -2724,9 +2817,23 @@ function createEscape(g, thrill, perils) {
       spread *
       (short ? 9.5 + chapter * 0.24 : 16.5 + 2.55 * sin(i * 2 + chapter));
     const drift = 4 * sin((i + f) * PI * 2 + chapter) * spread;
+    const x =
+      drift +
+      side * arc +
+      (bike
+        ? 5 * sin(PI * 4 * f) * spread
+        : water
+          ? (side * 3.8 + 6 * sin(PI * 2 * f + chapter)) * spread
+          : 0);
+    const ramp =
+      bike && short
+        ? 2.45 * clamp((f - 0.359) / 0.124) * clamp((0.55 - f) / 0.046)
+        : 0;
     return {
-      x: drift + side * arc,
-      y: grade(s) + (short ? 2.45 : -0.88) * spread ** 2,
+      x,
+      y: water
+        ? grade(s)
+        : grade(s) + (short ? 2.45 : -0.88) * spread ** 2 + ramp,
       w: width(i, side),
       z: -s,
       short,
@@ -2736,7 +2843,7 @@ function createEscape(g, thrill, perils) {
   }
   function gap(s, side) {
     const i = fork(s);
-    return cut(i) === side && abs(s - (i + 0.5) * L) < (chapter < 3 ? 2 : 3);
+    return !water && cut(i) === side && abs(s - (i + 0.5) * L) < (park ? 6 : 3);
   }
   function closest(x, s) {
     const left = ribbon(s, -1),
@@ -2744,7 +2851,7 @@ function createEscape(g, thrill, perils) {
     return abs(x - left.x) - left.w < abs(x - right.x) - right.w ? left : right;
   }
   function level(x, z) {
-    return closest(x, -z).y;
+    return water ? surface(x, -z) : closest(x, -z).y;
   }
   function deck(x, z) {
     const s = -z;
@@ -2762,13 +2869,19 @@ function createEscape(g, thrill, perils) {
     return {
       ...p,
       s,
-      x: p.x - side * 2.7,
+      x: water ? p.x : p.x - side * 2.7,
+      height: [-2.7, 2.5, -2.35][i],
       trigger: s - (21 + chapter * 0.5),
       reach: 2.55,
     };
   });
   const layout = {
     chapter,
+    sport,
+    buttons,
+    tip,
+    water,
+    surface,
     name,
     L,
     finish,
@@ -2788,6 +2901,19 @@ function createEscape(g, thrill, perils) {
     const r = (g.finale = {
       ...layout,
       attempts,
+      cable: 0,
+      carve: 0,
+      style: 0,
+      streak: 0,
+      lastHand: 0,
+      lastStroke: -1,
+      pop: 0,
+      rows: 0,
+      roll: 0,
+      oxygen: 16,
+      lights: 0,
+      cleared: 0,
+
       front: -12,
       broken: 0,
       run: 0,
@@ -2806,7 +2932,16 @@ function createEscape(g, thrill, perils) {
       finishTime: 0,
     });
     Object.assign(g, {
+      coolStroke: 0,
       level,
+      rowing: surf,
+      crouch: false,
+      ride: 0,
+      spin: 0,
+      steer: 0,
+      strokes: 0,
+      depth: 0,
+      flight: 0,
       onDeck: deck,
       x: 0,
       y: 0,
@@ -2841,7 +2976,7 @@ function createEscape(g, thrill, perils) {
       drift: false,
       note: "",
       until: 0,
-      gaps: true,
+      gaps: !water,
       pace,
       buffer: 0,
     });
@@ -2849,9 +2984,7 @@ function createEscape(g, thrill, perils) {
     perils.pause(0);
     thrill.reset();
     g.drive.fuel = 1;
-    g.story =
-      name +
-      " · Trois bifurcations avant le refuge. Or, saute la brèche. Turquoise, reste à l’extérieur du virage. B esquive une charge.";
+    g.story = sport + " · " + tip + " Touche Turbo pour esquiver les charges.";
     thrill.event(reason ? "hit" : "rumble");
   }
   function fail(r, msg) {
@@ -2950,7 +3083,7 @@ function createEscape(g, thrill, perils) {
         return;
       }
     }
-    h.y = level(h.x, h.z);
+    h.y = dive ? g.depth : level(h.x, h.z);
     if (
       chapter === 1 &&
       h.mode === "track" &&
@@ -2994,29 +3127,153 @@ function createEscape(g, thrill, perils) {
       dz = (-(u.x || 0) * b - (u.y || 0) * c) / max(1, raw);
     for (const k of ["dash", "shield", "cool", "boost", "buffer", "impact"])
       g[k] = max(0, g[k] - dt);
-    if (u.A) g.buffer = 0.14;
-    if (g.buffer && !g.jump && g.edgeTime < 0.14) {
-      g.vy = 11.8;
-      g.jump = 0.01;
-      g.buffer = 0;
-      g.edgeTime = 0;
+    const start = -g.z,
+      path = closest(g.x, start),
+      gate = r.gates[path.i],
+      left = gate.s - start;
+    // A short boost input is the common evasion. Holding it consumes the tank.
+    if (u.brake && !g.pressed && !g.cool) {
+      g.shield = 0.82;
+      g.cool = 1.85;
       thrill.event("launch");
     }
-    if (u.B && !g.cool) {
-      g.shield = 0.8;
-      g.dash = 0.27;
-      g.cool = 2.1;
-      thrill.event("launch");
-    }
+    g.pressed = !!u.brake;
     const angle = force > 0.11 ? atan2(dx, dz) - g.heading : 0;
     g.turn = sin(angle);
     g.lean += (g.turn - g.lean) * min(1, dt * 7);
+    let propulsion = 1,
+      current = 0,
+      sideForce = 0;
+    if (
+      park &&
+      path.short &&
+      left <= 16 &&
+      left >= 5.4 &&
+      (u.B || u.b) &&
+      !r.cable
+    ) {
+      r.cable = 1;
+      g.jump = g.vy = 0;
+      thrill.event("launch");
+    }
+    if (bike) {
+      g.drift = !!u.b && !g.jump && g.velocity > 6;
+      if (g.drift) {
+        g.steer += (g.turn - g.steer) * min(1, dt * 9);
+        r.carve = min(1, r.carve + dt * abs(g.turn) * 5);
+        propulsion = 0.89;
+      } else {
+        if (r.carve > 0.24) {
+          g.boost = 0.63 + r.carve * 0.5;
+          thrill.win("Relance !");
+          r.style++;
+        }
+        g.steer = r.carve = 0;
+      }
+    }
+    if (surf) {
+      if (g.rowing) {
+        if (u.A && r.run - r.lastStroke > 0.135) {
+          r.lastStroke = r.run;
+          g.impact = 0.22;
+          if (++r.rows >= 3) {
+            g.rowing = false;
+            r.pop = 0.45;
+            g.boost = 0.54;
+            thrill.win("Debout !");
+          }
+        }
+        propulsion = 0.47 + 0.117 * r.rows;
+      } else {
+        r.pop = max(0, r.pop - dt);
+        g.ride += dt;
+        g.crouch = !!u.b && !g.jump;
+        propulsion = g.crouch ? 1.12 : 1;
+        sideForce = 1.4 * cos(0.22 * g.x + 0.165 * start - 2.4 * r.run);
+      }
+    }
+    if (canoe) {
+      // A missed beat costs speed, but does not erase the strokes already paddled.
+      const hand = u.A ? -1 : u.B ? 1 : 0,
+        beat = r.run - r.lastStroke;
+      if (hand && beat > 0.19) {
+        if (r.lastHand !== hand) {
+          r.streak++;
+          r.lastHand = hand;
+          r.lastStroke = r.run;
+          g.dash = beat < 0.93 ? 0.58 : 0.36;
+          g.impact = 0.19;
+          g.vx -= hand * 1.28;
+          if (r.streak === 3) thrill.win("En cadence !");
+        }
+      }
+      propulsion = g.dash ? 0.96 : 0.61;
+      current = force > 0.11 ? 2.45 : 0;
+      sideForce = 1.05 * sin(0.151 * start);
+    }
+    if (dive) {
+      const ascent = (u.a ? 1 : 0) - (u.b ? 1 : 0);
+      g.vy += (ascent * 5.45 - g.vy) * (1 - exp(-11 * dt));
+      g.depth = min(4.5, max(-4.5, g.depth + g.vy * dt));
+      r.oxygen -= dt;
+      if (r.oxygen <= 0) return fail(r, "À court d’air !");
+    }
+    if (kayak) {
+      if (u.B && left < 23 && left >= -1 && !gate.lit) {
+        gate.lit = true;
+        r.lights++;
+        thrill.win("Balise allumée !");
+      }
+      if (u.A && !g.coolStroke) {
+        g.coolStroke = 0.99;
+        g.dash = 0.89;
+        g.boost = 0.53;
+        g.impact = 0.27;
+        thrill.event("launch");
+      }
+      g.coolStroke = max(0, (g.coolStroke || 0) - dt);
+      sideForce = (g.dash ? 0.2 : 1.75) * sin(0.117 * start + 1.35 * r.run);
+    }
+    if (
+      (park || bike || (surf && !g.rowing && r.run - r.lastStroke > 0.14)) &&
+      u.A
+    )
+      g.buffer = 0.14;
+    if (g.buffer && !r.cable && !g.jump && g.edgeTime < 0.14) {
+      g.vy =
+        bike && path.short && left < 18 && left > 1 ? 14 : surf ? 12.8 : 11.8;
+      g.duration = g.flight = g.vy / 12;
+      g.jump = 0.01;
+      g.buffer = g.edgeTime = 0;
+      g.crouch = false;
+      thrill.event("launch");
+    }
     thrill.pedal(dt, u, force, angle);
     const speed =
-      pace * (g.drive.turbo ? 1.69 : g.dash ? 1.53 : g.boost ? 1.32 : 1);
-    const k = 1 - exp(-dt * (g.jump ? 7 : 13));
-    g.vx += (dx * speed - g.vx) * k;
-    g.vz += (dz * speed - g.vz) * k;
+      pace * propulsion * (g.drive.turbo ? 1.53 : g.boost ? 1.27 : 1);
+    const k =
+      1 -
+      exp(
+        -dt *
+          (g.jump
+            ? 7
+            : bike
+              ? g.drift
+                ? 6.6
+                : 8.7
+              : canoe
+                ? 6.9
+                : surf
+                  ? 8.2
+                  : 13),
+      );
+    g.vx += (dx * speed + sideForce - g.vx) * k;
+    g.vz += (dz * speed - current - g.vz) * k;
+    if (r.cable) {
+      // A rail over the street. Let go automatically on the opposite rooftop.
+      g.vz = -14.4;
+      g.vx = (ribbon(start - g.vz * dt, path.side).x - g.x) * min(1 / dt, 16);
+    }
     g.x += g.vx * dt;
     g.z += g.vz * dt;
     const s = -g.z;
@@ -3024,6 +3281,19 @@ function createEscape(g, thrill, perils) {
       g.heading += atan2(sin(angle), cos(angle)) * (1 - exp(-dt * 12));
     g.velocity = hypot(g.vx, g.vz);
     g.motion += g.velocity * dt;
+    g.strokes +=
+      dt *
+      (canoe
+        ? g.dash
+          ? 1.65
+          : 0.39
+        : kayak
+          ? g.dash
+            ? 2
+            : 1.15
+          : bike
+            ? g.velocity * 0.066
+            : g.velocity * 0.126);
     g.rush = min(1, g.velocity / (pace * 1.35));
     g.peak = max(g.peak, g.velocity);
     g.drive.high = max(g.drive.high, g.velocity);
@@ -3032,7 +3302,7 @@ function createEscape(g, thrill, perils) {
     const rate =
       pace *
       (0.7 +
-        0.016 * chapter -
+        0.009 * chapter -
         min(0.105, r.attempts * 0.035) +
         0.048 * clamp(s / finish));
     const last = r.front;
@@ -3048,7 +3318,11 @@ function createEscape(g, thrill, perils) {
       }
     }
     g.drive.warning = clamp(1 - (s - r.front) / 12);
-    if (s < r.front) return fail(r, "Rattrapés par la chute !");
+    if (s < r.front)
+      return fail(
+        r,
+        "Rattrapés par " + (water ? "le courant !" : "la chute !"),
+      );
     const p = closest(g.x, s);
     for (const gate of r.gates) {
       if (gate.age < 0 && s >= gate.trigger) {
@@ -3058,11 +3332,12 @@ function createEscape(g, thrill, perils) {
       if (gate.age < 0) continue;
       const before = gate.age;
       gate.age += dt;
-      if (before < 1.15 && gate.age >= 1.15) {
+      if (!water && before < 1.15 && gate.age >= 1.15) {
         g.drive.shock = 0.56;
         thrill.event("rock");
       }
       if (
+        !water &&
         gate.age >= 1.15 &&
         gate.age < 4.4 &&
         abs(g.x - gate.x) < gate.reach &&
@@ -3071,27 +3346,107 @@ function createEscape(g, thrill, perils) {
       )
         return fail(r, fall + " en travers !");
     }
+    if (park && !p.short && abs(s - r.gates[p.i].s) < 0.43 && g.jump < 0.67)
+      return fail(r, "Muret en travers ! Saute avec A");
     if (g.jump) {
+      g.flight = max(0, g.flight - dt);
+      if (surf) g.spin = 2 * PI * (1 - g.flight / g.duration);
       g.vy -= 24 * dt;
       g.jump = max(0, g.jump + g.vy * dt);
       if (!g.jump) {
-        g.vy = 0;
+        g.vy = g.spin = 0;
+        if (surf) {
+          r.style++;
+          g.boost = 0.49;
+          thrill.win("360° posé !");
+        }
         g.impact = 0.22;
         g.drive.shock = 0.36;
       }
     }
-    g.edgeTime = deck(g.x, g.z) || g.jump ? 0 : g.edgeTime + dt;
-    g.above = g.jump;
-    g.y = p.y + g.jump - 19 * g.edgeTime * g.edgeTime;
-    g.pitch = grade(s + 1) - grade(s);
-    if (g.edgeTime > 0.14)
+    if (r.cable && left < -9) {
+      r.cable = 0;
+      g.boost = 0.55;
+      g.impact = 0.21;
+      r.style++;
+      thrill.win("Tyrolienne !");
+    }
+    const suspended = r.cable ? 1.82 - 0.72 * cos((s - gate.s) * 0.16) : 0;
+    g.edgeTime = deck(g.x, g.z) || g.jump || r.cable ? 0 : g.edgeTime + dt;
+    g.above = g.jump + suspended;
+    // Average bow and stern samples to span the lip, rather than burying the bow.
+    const half = canoe ? 1.85 : kayak ? 2.15 : surf ? 0.77 : 0.95;
+    const ax = sin(g.heading) * half,
+      az = cos(g.heading) * half;
+    const bow = level(g.x + ax, g.z + az),
+      stern = level(g.x - ax, g.z - az);
+    const floorY = level(g.x, g.z);
+    const seat =
+      water && !dive ? max(floorY - 0.07, (bow + stern) * 0.5) + 0.076 : floorY;
+    g.y = seat + g.above + g.depth - (water ? 0 : 19 * g.edgeTime * g.edgeTime);
+    const slope = dive ? g.vy / max(4, g.velocity) : (bow - stern) / (2 * half);
+    g.pitch +=
+      (max(-1.6, min(1.6, slope)) - g.pitch) *
+      (1 - exp(-(water ? 22 : 13) * dt));
+    if (g.edgeTime > (water ? 0.33 : 0.14))
       return fail(
         r,
-        gap(s, p.side) ? "Saute la brèche !" : "Hors du passage !",
+        water
+          ? "Hors du chenal !"
+          : gap(s, p.side)
+            ? park
+              ? "B · Saisis le câble !"
+              : "Saute la brèche !"
+            : "Hors du passage !",
       );
-    if (s > r.gates[p.i].s + 5 && r.choices[p.i] == null && !g.edgeTime) {
+    const crossing = r.gates[p.i],
+      delta = crossing.s - s;
+    if (water && !crossing.passed && delta <= 0) {
+      if (abs(g.x - p.x) > (p.short ? 4.7 : 5.75))
+        return fail(r, "Porte manquée !");
+      if (surf && (g.rowing || (p.short ? !g.crouch : g.jump < 0.55)))
+        return fail(
+          r,
+          g.rowing
+            ? "Rame trois fois !"
+            : p.short
+              ? "B · Baisse-toi !"
+              : "A · Décolle !",
+        );
+      if (canoe && r.streak < 3)
+        return fail(r, "Alterne trois coups de pagaie !");
+      if (dive && abs(g.depth - crossing.height) > 1.65)
+        return fail(r, "Anneau manqué en profondeur !");
+      if (kayak && !crossing.lit) return fail(r, "B · Balise éteinte !");
+      crossing.passed = true;
+      if (dive) {
+        r.oxygen = 16;
+        thrill.win("Réserve d’air !");
+      }
+      if (canoe) {
+        r.streak = 0;
+        g.boost = 0.74;
+        thrill.win("Dans le courant !");
+      }
+      if (surf && p.short) thrill.win("Dans le tube !");
+    }
+    if (surf && p.short && delta < 0 && delta > -4 && !g.crouch)
+      return fail(r, "Reste sous la lèvre !");
+    if (kayak && delta <= -0.114 * L && !crossing.burst) {
+      if (!g.dash) return fail(r, "A · Perce la vague !");
+      crossing.burst = true;
+      g.impact = 0.35;
+      g.boost = 0.68;
+      r.cleared++;
+      thrill.win("Crête percée !");
+    }
+    if (
+      s > crossing.s + (kayak ? 13 : 5) &&
+      r.choices[p.i] == null &&
+      !g.edgeTime
+    ) {
       r.choices[p.i] = p.side;
-      if (p.short) {
+      if (p.short && !water && !park) {
         g.boost = 1.09;
         thrill.win("Brèche franchie !");
       }
@@ -4437,7 +4792,7 @@ if(!swim&&id!==10){
 }
 
 ;
-function drawRunners(){
+function drawRunners(){const first=scene.children.length;
 ;
 const runCamille=foot?(()=>{
 const boy=true,unitScale=0.00099,cycles=15,delay=0.2,rig="pose107-0.webp"
@@ -6448,7 +6803,7 @@ return {ready,draw,r:RADIUS,progress:t=>travel(t).distance*unitScale/RADIUS,powe
 
 })():null
 ;
-const Miette=(()=>{// Axis convention: forward, up, starboard. Metres in the set, ink units in the bird.
+const sprites=scene.children.slice(first);const Miette=(()=>{// Axis convention: forward, up, starboard. Metres in the set, ink units in the bird.
 // 12 authored beats per action. Odd half steps form the intermediate drawings.
 const smooth=v=>cl(v)**2*(3-2*cl(v)),rad=PI/180,mod=(a,n)=>(a%n+n)%n
 // lean, wing elevation, extension, wrist lag, sweep, tail fan, shin angle,
@@ -6877,7 +7232,7 @@ function draw(t,pos,direction,order,landing,perch){
 return {actor,ready,draw,height:t=>.001*choreography(t)[9]}
 })();
 ;
-return {runCamille,runClara,Miette}}
+return {runCamille,runClara,Miette,sprites}}
 ;
 let view; if(garden){view=gardenScene(drawRunners())}else{
 ;
@@ -6892,9 +7247,7 @@ let now = 0,
   stroke = 0;
 
 ;
-function castFor(routeMap){
-;
-const {runCamille,runClara,Miette}=drawRunners();
+function equip(routeMap,scene,id,foot,bike,surf,swim,boat){
 ;
 const faceCamille=foot?null:(()=>{
 const boy=true,unitScale=boy?.00099:.00090,old=false,pi=PI,tau=2*pi,cl=clamp,
@@ -8152,10 +8505,6 @@ return {drawings,update,live,facePlane}
 })();
 
 ;
-scene.add(new T.HemisphereLight(0xffefd9, 0x83cdda, 1.98));
-const key = new T.DirectionalLight(0xffdd9d, 2.1);
-key.position.set(6, 9, -3);
-scene.add(key);
 const hull = new T.Group();
 scene.add(hull);
 function mesh(parent, geo, col) {
@@ -8190,12 +8539,16 @@ function link(parent, col, r, s = r) {
     m.quaternion.setFromUnitVectors(V(0, 1, 0), v.normalize());
   };
 }
+// A sealed tandem with two cockpits, separate from the open canoe.
+const seaKayak = boat && id === 16 && !!g.escapeLayout;
 function rail(u, side, k) {
   let f = max(0, 1 - u * u);
   return V(
     side * (0.014 + 0.551 * f ** 0.72) * (0.32 + 0.68 * sin(k * 1.93)),
-    -0.213 + 0.61 * k + (0.35 + 0.074 * k) * u ** 6,
-    2.21 * u,
+    seaKayak
+      ? -0.219 + 0.54 * k + 0.15 * u ** 6
+      : -0.213 + 0.61 * k + (0.35 + 0.074 * k) * u ** 6,
+    (seaKayak ? 2.74 : 2.21) * u,
   );
 }
 if (boat) {
@@ -8236,43 +8589,79 @@ if (boat) {
     geo.computeVertexNormals();
     mesh(hull, geo, 0xffffff).material.vertexColors = true;
   }
-  for (let d of [-1, 1]) {
-    link(
-      hull,
-      0x972316,
-      0.034,
-      0.023,
-    )(V(0, 0.094, 2.207 * d), V(0, 0.81, 2.207 * d));
-    const nose = new T.BufferGeometry().setFromPoints([
-      V(-0.142, 0.622, 1.94 * d),
-      V(0.142, 0.622, 1.94 * d),
-      V(0, 0.825, 2.208 * d),
-    ]);
-    nose.computeVertexNormals();
-    mesh(hull, nose, 0xe68c45);
+  if (seaKayak) {
+    const deck = [];
+    for (let i = 0; i < 38; i++) {
+      const a = i / 19 - 1,
+        b = (i + 1) / 19 - 1;
+      for (const d of [-1, 1]) {
+        const mid = (u) => V(0, 0.388 + 0.11 * u ** 6, u * 2.74);
+        const l = rail(a, d, 1),
+          r = rail(b, d, 1);
+        for (const v of [l, r, mid(a), mid(a), r, mid(b)])
+          deck.push(...v.toArray());
+      }
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute("position", new T.Float32BufferAttribute(deck, 3));
+    geometry.computeVertexNormals();
+    mesh(hull, geometry, 0xffbc0b);
+    for (const d of [-1, 1]) {
+      ell(hull, 0x191f31, 0, 0.359, 0.76 * d, 0.385, 0.088, 0.572);
+      ell(hull, 0x13233a, 0, 0.409, 1.66 * d, 0.228, 0.039, 0.249);
+      for (let j = 0; j < 3; j++) {
+        const z = 1.94 + j * 0.14;
+        link(
+          hull,
+          0x172b33,
+          0.019,
+        )(V(-0.196, 0.423, z * d), V(0.196, 0.423, (z + 0.13) * d));
+        link(
+          hull,
+          0x172b33,
+          0.019,
+        )(V(0.196, 0.423, z * d), V(-0.196, 0.423, (z + 0.13) * d));
+      }
+    }
+  } else {
+    for (let d of [-1, 1]) {
+      link(
+        hull,
+        0x972316,
+        0.034,
+        0.023,
+      )(V(0, 0.094, 2.207 * d), V(0, 0.81, 2.207 * d));
+      const nose = new T.BufferGeometry().setFromPoints([
+        V(-0.142, 0.622, 1.94 * d),
+        V(0.142, 0.622, 1.94 * d),
+        V(0, 0.825, 2.208 * d),
+      ]);
+      nose.computeVertexNormals();
+      mesh(hull, nose, 0xe68c45);
+    }
+    for (let j = -9; j <= 9; j++)
+      plank(
+        hull,
+        0x854224,
+        0,
+        0.1,
+        j * 0.193,
+        0.81 * (1 - (j / 10) ** 2),
+        0.045,
+        0.197,
+      );
+    for (let z of [-0.79, 0.79, 0])
+      plank(
+        hull,
+        0xc98743,
+        0,
+        0.32,
+        z,
+        z ? 0.916 : 1.04,
+        0.061,
+        z ? 0.27 : 0.078,
+      );
   }
-  for (let j = -9; j <= 9; j++)
-    plank(
-      hull,
-      0x854224,
-      0,
-      0.1,
-      j * 0.193,
-      0.81 * (1 - (j / 10) ** 2),
-      0.045,
-      0.197,
-    );
-  for (let z of [-0.79, 0.79, 0])
-    plank(
-      hull,
-      0xc98743,
-      0,
-      0.32,
-      z,
-      z ? 0.916 : 1.04,
-      0.061,
-      z ? 0.27 : 0.078,
-    );
 }
 function paddler(boy, face) {
   const side = boy ? -1 : 1,
@@ -8333,7 +8722,7 @@ function paddler(boy, face) {
       hand.position.copy(b);
     };
   });
-  const shaft = link(base, 0xa85820, 0.023),
+  const shaft = link(base, seaKayak ? 0x142739 : 0xa85820, 0.023),
     blade = ell(base, 0xf4a129, 0, 0, 0, 0.041, 0.29, 0.119);
   const twin = boat && id !== 10;
   const grip = twin
@@ -8361,8 +8750,17 @@ function paddler(boy, face) {
       -0.94 - 0.25 * dip + 0.41 * float,
       -0.83 * reach + 0.17,
     ).normalize();
-    const end = start.clone().addScaledVector(axis, 1.64);
-    const tip = start.clone().addScaledVector(axis, twin ? -0.58 : 0);
+    if (seaKayak) {
+      torso.rotation.y = 0.36 * reach;
+      torso.rotation.x = -0.24 - 0.08 * cos(f * 2);
+      torso.rotation.z = 0.13 * dip;
+      start.set(0, 0.347, -0.34);
+      axis.set(1, -0.82 * dip, 0.53 * reach).normalize();
+    }
+    const end = start.clone().addScaledVector(axis, seaKayak ? 1.39 : 1.64);
+    const tip = start
+      .clone()
+      .addScaledVector(axis, seaKayak ? -1.39 : twin ? -0.58 : 0);
     shaft(tip, end);
     grip.position.copy(tip);
     if (twin) {
@@ -8371,8 +8769,10 @@ function paddler(boy, face) {
     }
     blade.position.copy(end).addScaledVector(axis, -0.217);
     blade.quaternion.setFromUnitVectors(V(0, 1, 0), axis);
-    arms[0](start.clone().addScaledVector(axis, 0.49));
-    arms[1](start);
+    arms[0](start.clone().addScaledVector(axis, seaKayak ? 0.31 * side : 0.49));
+    arms[1](
+      seaKayak ? start.clone().addScaledVector(axis, -0.31 * side) : start,
+    );
     const neck = torso.localToWorld(V(0, 0.586, -0.014)),
       sight = hull
         .worldToLocal(camera.position.clone())
@@ -8387,7 +8787,7 @@ function paddler(boy, face) {
       .addScaledVector(camera.position.clone().sub(neck).normalize(), 0.077);
     portrait.quaternion.copy(camera.quaternion);
     portrait.rotateZ(-tilt);
-    return base.localToWorld(end);
+    return base.localToWorld(seaKayak && dip < 0 ? tip : end);
   };
 }
 const paddlers = !boat
@@ -8594,7 +8994,9 @@ function athlete(boy, face) {
         k = V(d * 0.145, 0.355, 0.306 * d - 0.19);
         footPoint = V(0, 0.131, 0.324 * d);
         palmPoint = V(d * 0.564, 0.8 + 0.17 * d * sin(t * 4), d * 0.424);
-        if (free && g.rowing) {
+        if (free && (g.rowing || g.finale?.pop)) {
+          const blend = g.rowing ? 1 : ease(g.finale.pop / 0.45),
+            upright = [k, footPoint, palmPoint];
           k = V(0.12 * d, 0.16, 0.38);
           footPoint = V(0.118 * d, 0.13, 0.8);
           palmPoint = V(
@@ -8602,6 +9004,9 @@ function athlete(boy, face) {
             0.14 + 0.26 * d * sin(f),
             -0.4 - 0.4 * d * cos(f),
           );
+          k = upright[0].lerp(k, blend);
+          footPoint = upright[1].lerp(footPoint, blend);
+          palmPoint = upright[2].lerp(palmPoint, blend);
         }
       } else {
         k = V(0.103 * d, 0.13, -0.24);
@@ -8649,6 +9054,7 @@ function athlete(boy, face) {
     };
   });
   return (t, s, origin, yaw, jump) => {
+    const rising = surf && g.finale ? ease(g.finale.pop / 0.45) : 0;
     const f = (bike || swim ? g.strokes : t) * tau * 1.14 + (boy ? 0 : 1.9);
     body.position.copy(origin);
     body.rotation.order = "YXZ";
@@ -8685,7 +9091,8 @@ function athlete(boy, face) {
       bike
         ? 0.901 + 0.019 * sin(2 * f)
         : surf
-          ? (g.rowing ? 0.29 : g.crouch ? 0.345 : 0.601) + 0.062 * sin(f)
+          ? (g.rowing ? 0.29 : g.crouch ? 0.345 : 0.601 - 0.311 * rising) +
+            0.062 * sin(f)
           : swim
             ? 0
             : 0.398,
@@ -8697,11 +9104,11 @@ function athlete(boy, face) {
         : surf
           ? free && g.rowing
             ? -1.38
-            : -0.24 - 0.16 * g.rush + 0.12 * sin(f)
+            : mix(-0.24 - 0.16 * g.rush + 0.12 * sin(f), -1.38, rising)
           : swim
             ? -1.41
             : -0.163 + 0.056 * sin(t * 2),
-      surf && (!free || !g.rowing) ? 0.79 : 0,
+      surf && (!free || !g.rowing) ? 0.79 * (1 - rising) : 0,
       0.05 * sin(f),
     );
     wheels.forEach((w) => (w.rotation.x = -s / 0.33));
@@ -8723,11 +9130,19 @@ const athletes =
   foot || boat ? [] : [athlete(true, faceCamille), athlete(false, faceClara)];
 
 ;
-return {runCamille,runClara,Miette,faceCamille,faceClara,athletes,hull,paddlers,beads,spray,ell,mesh,plank,link};}
+return {faceCamille,faceClara,athletes,hull,paddlers,beads,spray,ell,mesh,plank,link};}
+;
+scene.add(new T.HemisphereLight(0xffefd9, 0x83cdda, 1.98));
+const key = new T.DirectionalLight(0xffdd9d, 2.1);
+key.position.set(6, 9, -3);
+scene.add(key);
+
+;
+function castFor(routeMap){return {...drawRunners(),...equip(routeMap,scene,id,foot,bike,surf,swim,boat)}}
 ;
 if(free){
 ;
-const {runCamille,runClara,Miette,faceCamille,faceClara,athletes,hull,paddlers,beads,spray,ell,mesh,plank,link}=castFor({grade:()=>g.pitch});
+const cast=castFor({grade:()=>g.pitch});const {runCamille,runClara,Miette,faceCamille,faceClara,ell,mesh,plank,link}=cast;
 ;
 // Scenery is built in world coordinates shared by the radar, the ground and the controls.
 const E = g.span,
@@ -10189,11 +10604,7 @@ const poseHunter = (() => {
               : reef
                 ? 0.13
                 : 1;
-    guardian.position.set(
-      h.x,
-      h.y + (g.finale && (shark || croc) ? rise + 0.94 : rise),
-      h.z,
-    );
+    guardian.position.set(h.x, h.y + rise, h.z);
     guardian.rotation.set(
       bird ? 0.38 * sin(PI * q) : shark ? -0.37 * sin(PI * q) : 0,
       atanHeading(h, look),
@@ -10249,21 +10660,531 @@ const poseHunter = (() => {
 })();
 
 ;
+// Water replaces the entire ground mesh. The foam follows the two navigable
+// channels. Nothing is locked to the camera, including the lips of the waves.
+function makeWaterFinale(r) {
+  const root = new T.Group();
+  scene.add(root);
+  const { chapter: c, L, finish, ribbon, grade } = r;
+  const surf = c === 2,
+    canoe = c === 3,
+    dive = c === 4,
+    night = c === 5;
+  const oldFog = scene.fog;
+  const haze = new T.FogExp2(
+    dive ? 0x056378 : night ? 0x343568 : surf ? 0xf9b18a : 0x9fe5d6,
+    dive ? 0.036 : night ? 0.015 : 0.012,
+  );
+  const clock = { value: 0 },
+    front = { value: -20 },
+    rider = { value: V() };
+  const span = finish + 160;
+  const geo = new T.PlaneGeometry(200, span, 132, span)
+    .rotateX(-PI / 2)
+    .translate(0, 0, -finish * 0.5);
+  const pos = geo.attributes.position,
+    bands = [];
+  for (let j = 0; j < pos.count; j++) {
+    const s = -pos.getZ(j),
+      a = ribbon(s, -1),
+      b = ribbon(s, 1);
+    pos.setY(j, dive ? -8 : grade(s));
+    bands.push(a.x, a.w, b.x, b.w);
+  }
+  geo.setAttribute("path", new T.Float32BufferAttribute(bands, 4));
+  const sea = new T.Mesh(
+    geo,
+    new T.ShaderMaterial({
+      uniforms: {
+        clock,
+        front,
+        rider,
+        theme: { value: c },
+        reach: { value: L },
+      },
+      side: T.DoubleSide,
+      vertexShader: `
+    attribute vec4 path;uniform float clock,theme,reach,front;varying vec4 lane;varying vec3 world;varying float swell;
+    void main(){
+      vec3 p=position;float x=p.x,s=-p.z,t=clock;lane=path;
+      float wave=.137*sin(x*.59+s*.56-t*3.1)+.094*cos(x*.78-s*.94+t*2.7);
+      float crest=exp(-pow(abs((s-(clamp(floor(s/reach),0.,2.)+.614)*reach)*.24),2.));
+      if(theme==2.)wave+=1.24*sin(.205*x+.165*s-t*2.4)+.48*cos(.28*x-.117*s+t*1.6);
+      if(theme==3.)wave+=.28*sin(.31*s-t*3.);
+      if(theme==5.)wave+=.35*cos(.24*s-.3*x-t*2.4)+crest*2.4;
+      if(theme==4.)wave=.57*sin(.39*x+.28*s);
+      swell=wave;
+      p.y+=wave+smoothstep(-2.,4.,front-s)*(5.7+1.6*sin(x*.9+t*2.));
+      world=p;
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+    }`,
+      fragmentShader: `
+    varying vec3 world;varying vec4 lane;varying float swell;
+    uniform vec3 rider;uniform float clock,theme,reach,front;
+    void main(){
+     float x=world.x,s=-world.z,t=clock;
+     float left=abs(x-lane.x)-lane.y,right=abs(x-lane.z)-lane.w;
+     float edge=min(left,right);
+     float width=left<right?lane.y:lane.w;
+     float u=x*.76+sin(s*.68+t),v=s*.49-t*1.8;
+     float f=sin(u*2.+cos(v*3.))+cos(v*4.+sin(u))+sin(u*4.4+v*5.)*.4;
+     float pearl=pow(max(0.,1.-abs(f)),7.);
+     vec3 eye=normalize(cameraPosition-world);
+     vec3 normal=normalize(cross(dFdx(world),dFdy(world)));
+     if(normal.y<0.)normal=-normal;
+     normal=normalize(normal+vec3(.11*sin(f*3.),0.,.09*cos(u+v*9.)));
+     float sun=pow(max(0.,dot(reflect(-eye,normal),normalize(vec3(.29,.38,-1.)))),36.);
+     float glow=.6+.24*swell+.12*f;
+     vec3 col=mix(vec3(.005,.16,.29),vec3(.01,.84,.8),clamp(glow,0.,1.));
+     if(theme==3.)col=mix(vec3(.015,.27,.39),vec3(.03,.94,.79),.44+.2*f+.42*swell);
+     if(theme==4.){col=mix(vec3(.012,.18,.23),vec3(.04,.46,.54),.46+.26*f);sun=0.;}
+     if(theme==5.)col=mix(vec3(.028,.046,.16),vec3(.075,.24,.49),glow);
+     float foam=smoothstep(.86,1.34,swell+.2*f);
+     if(theme==2.&&width>7.8)foam=max(foam,1.-smoothstep(.15,1.99,abs(mod(s,reach)-.5*reach+.33*f)));
+     if(theme==3.)foam=max(foam,smoothstep(.49,1.14,abs(sin(v+f*.23))*.6+.56*(1.-normal.y)+.36*pearl));
+     float wake=1.-smoothstep(.0,4.2,length((world-rider).xz));
+     col+=pearl*(theme==4.?.33:.135)+sun*vec3(1.,.73,.34);
+     if(theme==5.)col+=vec3(.0,.73,.96)*(wake*(.51+pearl)+.5*pearl);
+     col=mix(col,theme==5.?vec3(.33,.9,1.):vec3(.93,1.,1.),foam*.79);
+     vec3 accent=width<7.8?vec3(1.,.74,.19):vec3(.28,1.,.96);
+     col=mix(col,col*.44,smoothstep(-.4,.75,edge));
+     col=mix(col,accent,(1.-smoothstep(.04,.53,abs(edge+.15+.09*f)))*.95);
+     col=mix(col,vec3(.87,.98,1.),smoothstep(-.6,.6,front-s+.25*f));
+     vec3 fog=theme==4.?vec3(.018,.39,.47):theme==5.?vec3(.21,.21,.4):theme==3.?vec3(.63,.9,.84):vec3(.98,.7,.54);
+     gl_FragColor=vec4(mix(col,fog,smoothstep(26.,theme==4.?58.:119.,distance(world,cameraPosition))),1.);
+    }`,
+    }),
+  );
+  sea.frustumCulled = false;
+  root.add(sea);
+  const motions = [];
+  function add(mesh, x, y, z) {
+    root.add(mesh);
+    mesh.position.set(x, y, z);
+    return mesh;
+  }
+  const accent = (col) =>
+    new T.MeshBasicMaterial({ color: col, side: T.DoubleSide });
+  const flush = () => {
+    if (vertices.length) root.add(pack());
+  };
+  const sunbeam = new T.ShaderMaterial({
+    transparent: true,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+    depthWrite: false,
+    uniforms: { clock, sea: { value: dive ? 1 : 0 } },
+    vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec2 v;uniform float clock,sea;void main(){
+     float haze=sin(v.x*85.+sin(clock+v.y*3.))*.15+.85;
+     gl_FragColor=vec4(mix(vec3(1.,.67,.17),vec3(.4,.96,1.),sea),v.y*haze*(sea>.5?.066:.29));}`,
+  });
+  if (dive) {
+    const roof = new T.PlaneGeometry(222, span).rotateX(PI / 2);
+    add(
+      new T.Mesh(
+        roof,
+        new T.ShaderMaterial({
+          side: T.DoubleSide,
+          uniforms: { clock },
+          vertexShader: `varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+          fragmentShader: `uniform float clock;varying vec3 p;void main(){float v=sin(p.x+sin(2.*p.z+clock))+cos(.91*p.z+sin(p.x*3.+clock));gl_FragColor=vec4(vec3(.04,.63,.74)+.38*pow(max(0.,1.-abs(v)),5.),1.);}`,
+        }),
+      ),
+      0,
+      9,
+      -finish * 0.5,
+    );
+    for (let j = 0; j < 40; j++) {
+      const beam = add(
+        new T.Mesh(new T.CylinderGeometry(0.63, 3.8, 24, 8, 1, true), sunbeam),
+        rand(-26, 26),
+        0,
+        -j * 8,
+      );
+      beam.rotation.z = -0.42;
+    }
+  }
+  // Tulum cliffs and temples, the jungle gorge, branching coral and mangroves.
+  const reefColors = [0xf85475, 0xff9632, 0xf868d5, 0xffcd46, 0xca55ef];
+  function coral(o, H) {
+    const hue = pick(reefColors);
+    for (let i = 0; i < 6; i++) {
+      let a = o;
+      for (let k = 0; k < 3; k++) {
+        const b = a
+          .clone()
+          .add(
+            polar(
+              H * rand(0.12, 0.29),
+              i * 2.39 + k * 0.55,
+              H * rand(0.18, 0.42),
+            ),
+          );
+        rod(a, b, H * 0.041, H * 0.032, hue, 4);
+        if (k)
+          rod(
+            b,
+            b.clone().add(polar(H * 0.17, i + 1, H * 0.15)),
+            H * 0.036,
+            0.018,
+            hue,
+            4,
+          );
+        a = b;
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    for (let s = -22; s < finish + 53; s += 7) {
+      const p = ribbon(s, side),
+        z = -s,
+        x = p.x + side * (p.w + 4.8),
+        y = grade(s);
+      if (dive) {
+        mass(
+          V(x, -7, z),
+          5.25,
+          rand(6, 14),
+          6.5,
+          pick([0x124567, 0x18485e, 0x176061]),
+        );
+        coral(V(x - side * 3.8, rand(-6, -2), z), rand(2, 5));
+        tuft(V(x - side * 4.7, -6.8, z), 3);
+      } else if (canoe) {
+        mass(
+          V(x, y - 4, z),
+          5.5,
+          rand(9, 17),
+          7.3,
+          pick([0x376459, 0x716c50, 0x436455]),
+        );
+        mass(V(x + side * 7, y + 6, z), 8, rand(5, 14), 8, pick(jungle));
+        if (s % 14 === -1 || s % 14 === 6) palm(V(x, y + 5, z), rand(8, 18));
+        else mangrove(V(x, y + 3, z), 9);
+      } else if (surf) {
+        const far = side * rand(43, 54);
+        if (side === 1 || s > finish - 46) {
+          mass(V(far, -5, z), 12, 16, 14, 0xe39c61);
+          mass(V(far, 8, z), 10, 4, 10, pick(jungle));
+          if (s % 14 === 6) palm(V(far, 9, z), rand(6, 16));
+        }
+        if (side === 1 && s % 70 === 48) temple(far, 10, z, 20, 14);
+      } else {
+        mass(V(x, -3, z), 5.3, 4, 6, 0x30284e);
+        mangrove(V(x, 0, z), rand(6, 14));
+      }
+      if (s % 56 === 34) flush();
+    }
+    flush();
+  }
+  // The island at each fork occupies the non-navigable water between the lanes.
+  for (const q of r.specs) {
+    const a = ribbon(q.s, -1),
+      b = ribbon(q.s, 1);
+    const cx = (a.x + a.w + b.x - b.w) * 0.5,
+      size = min(5, (b.x - b.w - a.x - a.w) * 0.41);
+    const cy = grade(q.s);
+    mass(
+      V(cx, cy - 1, -q.s),
+      size,
+      dive ? 10 : 4.7,
+      7,
+      dive ? 0x13566a : surf ? 0xffae6a : 0x39404a,
+    );
+    if (dive) {
+      coral(V(cx, 2, -q.s + 4), 4);
+      coral(V(cx + 2, -2, -q.s + 5), 3);
+    } else if (night) mangrove(V(cx, 1, -q.s), 10);
+    else palm(V(cx, 1.8, -q.s), surf ? 9.8 : 13);
+  }
+  if (canoe)
+    for (let i = 0; i < 3; i++) {
+      const s = (i + 0.68) * L,
+        y = grade(s) + 14;
+      for (const side of [-1, 1])
+        rod(
+          V(side * 36, y - 32, -s),
+          V(side * 36, y + 8, -s),
+          3,
+          2,
+          0xaf794a,
+          10,
+        );
+      for (let j = -18; j < 18; j++) {
+        const point = (u) => V(u * 2, y + 3 + u * u * 0.014, -s);
+        rod(point(j), point(j + 1), 0.6, 0.6, 0x77411d);
+        if (j % 2 === 0) leaf(point(j), -1.6, 4, -1.6, 0.63, 0x3e7427);
+      }
+    }
+  if (surf) temple(1, -2, -finish - 35, 40, 25);
+  if (night) {
+    for (const s of [L, 2 * L, finish + 18]) {
+      const x = s > finish ? 0 : s === L ? 24 : -24;
+      tower(x, -3, -s, 27);
+      const beam = add(
+        new T.Mesh(
+          new T.ConeGeometry(12, 101, 28, 1, true)
+            .translate(0, -50.5, 0)
+            .rotateX(-PI * 0.5),
+          sunbeam,
+        ),
+        x,
+        26,
+        -s,
+      );
+      motions.push((f, t) =>
+        beam.rotation.set(0.195, 0.9 * sin(t * 1.45 + s), 0, "YXZ"),
+      );
+    }
+  }
+  flush();
+
+  // Pairs of floating markers show the edges above the chop, even at grazing angles.
+  const buoy = new T.InstancedMesh(
+    new T.OctahedronGeometry(1),
+    accent(0xffffff),
+    512,
+  );
+  buoy.frustumCulled = false;
+  root.add(buoy);
+  const marks = [],
+    m = new T.Object3D();
+  for (let side of [-1, 1])
+    for (let s = 2; s < finish; s += 4.5) {
+      const p = ribbon(s, side),
+        q = ribbon(s, -side);
+      for (const d of [-1, 1]) {
+        const x = p.x + p.w * d;
+        if (abs(x - q.x) < q.w - 0.05) continue;
+        buoy.setColorAt(marks.length, C(p.short ? 0xffbe28 : 0x42ffef));
+        marks.push({ x, s });
+      }
+    }
+  buoy.count = marks.length;
+  const exit = add(
+    new T.Mesh(new T.TorusGeometry(5.4, 0.28, 10, 64), accent(0xffde74)),
+    0,
+    grade(finish) + (dive ? 0 : 1.75),
+    -finish,
+  );
+  const plume = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    uniforms: { clock },
+    vertexShader: `varying vec2 v;uniform float clock;void main(){v=uv;vec3 p=position;p.y+=.21*sin(p.z*1.35+clock*3.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+    fragmentShader: `varying vec2 v;uniform float clock;void main(){
+     float u=v.x*25.+clock*3.5;
+     float f=sin(u*6.+sin(39.*v.y))*sin(v.y*141.+cos(u*3.))+.55*sin(u+sin(v.y*11.));
+     vec3 col=mix(vec3(.015,.21,.37),vec3(.11,.96,.93),v.x+.11*f);
+     col+=vec3(.78,1.,1.)*smoothstep(.85,1.,v.x+.12*f);
+     gl_FragColor=vec4(col,.85*smoothstep(.0,.11,v.y)*smoothstep(.0,.11,1.-v.y));
+   }`,
+  });
+  for (const gate of r.specs)
+    for (const d of [-1, 1]) {
+      const p = ribbon(gate.s, d),
+        tone = p.short ? 0xffbd30 : 0x45fff2;
+      const y = dive ? gate.height : grade(gate.s);
+      const radius = p.short ? 4.7 : 5.75;
+      const ring = add(
+        new T.Mesh(
+          new T.TorusGeometry(radius, dive ? 0.15 : 0.102, 8, 66),
+          accent(tone),
+        ),
+        p.x,
+        y,
+        p.z,
+      );
+      if (dive) ring.scale.y = 1.85 / radius;
+      else if (canoe || night) ring.scale.y = 0.74;
+      const light = add(
+        new T.Mesh(new T.OctahedronGeometry(night ? 0.87 : 0.43), accent(tone)),
+        p.x,
+        y + (dive ? 2.45 : radius * ring.scale.y + 0.65),
+        p.z,
+      );
+      if (night) {
+        const glow = add(
+          new T.Mesh(
+            new T.ConeGeometry(2.7, 30, 18, 1, true)
+              .translate(0, -15, 0)
+              .rotateX(PI),
+            sunbeam,
+          ),
+          p.x,
+          4.7,
+          p.z,
+        );
+        motions.push((f) => (glow.visible = !!f.gates[gate.i].lit));
+      }
+      if (canoe || night)
+        for (const k of [-1, 1]) {
+          const x = p.x + k * radius;
+          rod(V(x, y - 2, p.z), V(x, y + 5, p.z), 0.082, 0.071, 0xffffff);
+          for (let j = 0; j < 4; j++)
+            rod(V(x, y + j, p.z), V(x, y + j + 0.52, p.z), 0.099, 0.099, tone);
+          tri(
+            V(x, y + 3, p.z),
+            V(x, y + 5, p.z),
+            V(x + k * 2.7, y + 4.1, p.z - 0.37),
+            tone,
+            2,
+          );
+        }
+      if (surf && p.short) {
+        const curl = new T.PlaneGeometry(1, 1, 44, 31);
+        const verts = curl.attributes.position;
+        for (let i = 0; i < verts.count; i++) {
+          const u = verts.getX(i) + 0.5,
+            v = verts.getY(i),
+            a = u * 4.25;
+          const s = gate.s + v * 26;
+          verts.setXYZ(
+            i,
+            ribbon(s, d).x + d * 5.2 * sin(a),
+            3.24 - 4.9 * cos(a),
+            -s,
+          );
+        }
+        add(new T.Mesh(curl, plume), 0, 0, 0);
+      }
+      motions.push((f, t) => {
+        const q = f.gates[gate.i];
+        const success = q.lit || q.passed;
+        ring.material.color.setHex(success ? 0xb7ff98 : tone);
+        light.rotation.y = t * 3;
+        light.scale.setScalar(success ? 0.51 : 1 + 0.16 * sin(4 * t));
+        light.material.color.copy(ring.material.color);
+        if (!dive) {
+          ring.position.y = r.surface(p.x, gate.s, t) + 0.25;
+          light.position.y = ring.position.y + radius * ring.scale.y + 0.58;
+        }
+      });
+    }
+  flush();
+  // Schools of reef fish, bubble curtains, white water and phosphorescent surf.
+  const sprayPoints = new T.BufferGeometry(),
+    dots = new Float32Array(2100 * 3);
+  sprayPoints.setAttribute("position", new T.BufferAttribute(dots, 3));
+  const dust = add(
+    new T.Points(
+      sprayPoints,
+      new T.PointsMaterial({
+        color: night ? 0x48faff : 0xbffffd,
+        size: dive ? 0.055 : 0.115,
+        transparent: true,
+        opacity: 0.81,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+    ),
+    0,
+    0,
+    0,
+  );
+  dust.frustumCulled = false;
+  if (dive) {
+    const shoal = new T.InstancedMesh(
+      new T.OctahedronGeometry(1),
+      accent(0xffffff),
+      162,
+    );
+    root.add(shoal);
+    shoal.frustumCulled = false;
+    for (let i = 0; i < shoal.count; i++)
+      shoal.setColorAt(i, C(pick([0xffcc4a, 0xff8844, 0x71fffa])));
+    motions.push((f, t) => {
+      for (let j = 0; j < shoal.count; j++) {
+        const i = Math.floor(j / 18),
+          h = i * 4 + t * 0.58;
+        m.position.set(
+          12 * sin(h) + 3 * sin(j * 77),
+          2 * sin(i * 7) + sin(j * 26) + 0.2 * cos(t * 4 + j),
+          -16 - i * 28 + 2.6 * cos(j * 61),
+        );
+        m.rotation.set(0, h + 0.3 * sin(t * 9 + j), 0.06);
+        m.scale.set(0.32, 0.107, 0.079);
+        m.updateMatrix();
+        shoal.setMatrixAt(j, m.matrix);
+      }
+      shoal.instanceMatrix.needsUpdate = true;
+    });
+  }
+  const noise = Float32Array.from({ length: 6300 }, R);
+  function frame(f, t) {
+    root.visible = !!f;
+    scene.fog = f ? haze : oldFog;
+    sky.visible = !f || !dive;
+    if (dive) scene.background = f ? haze.color : null;
+    if (!f) return;
+    clock.value = t;
+    front.value = f.front;
+    rider.value.set(g.x, g.y, g.z);
+    for (const fn of motions) fn(f, t);
+    for (let i = 0; i < marks.length; i++) {
+      const { x, s } = marks[i];
+      m.position.set(x, dive ? -4.8 : f.surface(x, s, t) + 0.33, -s);
+      m.scale.set(0.15, dive ? 1.86 : 0.32, 0.15);
+      m.rotation.set(0, 0, 0);
+      m.updateMatrix();
+      buoy.setMatrixAt(i, m.matrix);
+    }
+    buoy.instanceMatrix.needsUpdate = true;
+    exit.material.color.setHex(f.victory ? 0x6fffbe : 0xffe691);
+    for (let j = 0; j < dots.length; j += 3) {
+      const a = noise[j],
+        b = noise[j + 1],
+        v = noise[j + 2],
+        u = (v + t * (dive ? 0.21 : 1.35)) % 1;
+      const i = Math.floor(a * 3),
+        gate = f.gates[i];
+      let s = gate.s + (b - 0.5) * 3,
+        x = f.ribbon(gate.s, v > 0.5 ? 1 : -1).x + (a * 3 - i - 0.5) * 10;
+      if (dive) {
+        dots[j] = x + 0.28 * sin(u * 8 + x);
+        dots[j + 1] = u * 15 - 7;
+        dots[j + 2] = -s;
+      } else {
+        if (canoe) {
+          s += 0.2 * L + b * 6;
+          x *= 0.8;
+        }
+        if (night) s += 0.114 * L;
+        if (j < 1000) {
+          s = f.front - b * 2;
+          x = (a - 0.5) * 56;
+        }
+        if (abs(s + g.z) > 52) {
+          dots[j + 1] = -150;
+          continue;
+        }
+        dots[j] = x;
+        dots[j + 1] =
+          f.surface(x, s, t) +
+          u * (1 - u) * (j < 1000 ? 26 : canoe ? 16 : 6) * v;
+        dots[j + 2] = -s + u * 1.5;
+      }
+    }
+    sprayPoints.attributes.position.needsUpdate = true;
+  }
+  return { root, frame };
+}
+
+;
 // The normal district stays mounted. Only build its escape scene on first entry.
 let escapeView;
 function makeEscapeView(r) {
+  if (r.water) return makeWaterFinale(r);
   const root = new T.Group();
   scene.add(root);
   const { chapter: c, grade, ribbon, L, finish } = r;
   const stone = [0xdb9a60, 0xe6984a, 0xffdb98, 0xb56237];
-  const hue = [0x903d26, 0x366257, 0x16758b, 0x337f80, 0xbc4e38, 0x1d254e][c];
-  const baseColors = [
-    0xd89755, 0x905330, 0xc17a44, 0xd1a170, 0xe1995e, 0x3c517d,
-  ];
+  const hue = c === 0 ? 0x903d26 : 0x366257;
   const turquoise = 0x18ffe0,
     gold = 0xffbd36,
-    base = baseColors[c],
-    sea = c === 2 || c === 3 || c === 5;
+    base = c === 0 ? 0xd89755 : 0x905330;
   const ctrl = {
     front: { value: -12 },
     seconds: { value: 0 },
@@ -10334,8 +11255,8 @@ function makeEscapeView(r) {
         if (abs(u) < a.w - 0.01 || abs(v) < b.w - 0.01) continue;
         surface(
           cross(a, u),
-          cross(a, u, -0.92),
-          cross(b, v, -0.92),
+          cross(a, u, c === 0 ? -14 : -0.92),
+          cross(b, v, c === 0 ? -14 : -0.92),
           cross(b, v),
           hue,
           row,
@@ -10401,7 +11322,7 @@ function makeEscapeView(r) {
   const deckMat = new T.ShaderMaterial({
     uniforms: {
       ...ctrl,
-      wood: { value: c === 1 || c === 2 || c === 4 ? 1 : 0 },
+      wood: { value: c },
       atmos: { value: scene.fog.color },
     },
     side: T.DoubleSide,
@@ -10435,7 +11356,7 @@ function makeEscapeView(r) {
   const deck = new T.Mesh(deckGeo, deckMat);
   deck.frustumCulled = false;
   root.add(deck);
-  // Distant terraces, cenote canopy, seaside cliffs, ramparts, a fiesta and the lighthouse.
+  // Valladolid rooftops and the canopy above the cenote.
   const tree = (x, y, z, H) => {
     const top = V(x + rand(-2, 2), y + H, z);
     rod(V(x, y - 2, z), top, 1.8, 0.47, 0x673c2d);
@@ -10501,8 +11422,7 @@ function makeEscapeView(r) {
       const x = side * rand(36, 51),
         y = grade(s) - 14,
         z = -s;
-      const color =
-        c === 5 ? 0x252044 : c === 1 ? 0x14554d : c === 4 ? 0xcd8350 : 0xc0804c;
+      const color = c === 1 ? 0x14554d : 0xc0804c;
       mass(V(x, y - 12, z), rand(12, 21), rand(12, 26), rand(11, 19), color);
       if (c === 1) {
         tree(x * 0.81, y, z, rand(14, 32));
@@ -10510,84 +11430,57 @@ function makeEscapeView(r) {
         for (let j = 0; j < 5; j++)
           mass(V(x * 0.72, y + rand(-1, 4), z + j * 2), 6, 4, 5, pick(jungle));
       } else if (c === 0) {
-        if (s % 36 === 10) pyramid(x * 1.28, y, z, rand(1.2, 2.15));
+        house(x * 0.86, y, z, 13.4, rand(14, 24), pick(palette));
+        house(x * 1.22, y, z - 4, 17, rand(18, 33), pick(palette));
         if (s % 24 === 10) palm(V(x * 0.73, y + 2, z), rand(13, 23));
         mass(V(x * 0.74, y, z), 7, 8, 7, pick(greens));
-      } else if (c === 2) {
-        mass(V(x, y, z), 10, 10, 9, 0xffc28b);
-        palm(V(x * 0.88, y + 5, z), rand(12, 20));
-        if (side === 1 && s % 48 === 22) pyramid(x * 1.3, y + 1, z, 1.32);
-      } else if (c === 3) {
-        const h = rand(17, 26);
-        box(x, y - 8, z, 16, h, 15, 0xc39764);
-        box(x, y - 8 + h, z, 16.9, 0.7, 15.9, 0xf5c773);
-        for (let j = -3; j <= 3; j++)
-          box(x - side * 7, y - 7.5 + h, z + 2 * j, 2, 2.1, 1.1, 0xe6b677);
-        if (s % 24 === 10)
-          rod(V(x, y, z), V(x, y + 29, z), 6.5, 5.9, 0xab7247, 12);
-      } else if (c === 4) {
-        const h = rand(16, 28),
-          ax = x * 0.88;
-        box(ax, y, z, 13, h, 11.9, pick(palette));
-        box(ax, y + h, z, 13.6, 0.6, 12.1, 0xffbe61);
-        for (let j = -1; j < 2; j++)
-          for (let k = 1; k <= 3; k++)
-            box(
-              ax - side * 6.54,
-              y + h - 4.1 * k,
-              z + j * 3,
-              1,
-              2.41,
-              1.64,
-              k === 1 ? 0xffdb6a : 0x235471,
-            );
-        for (let j = 0; j < 9; j++)
-          box(
-            ax - side * 8,
-            y + h - 6.7,
-            z - 5.3 + j * 1.24,
-            5.64,
-            0.27,
-            1.23,
-            j % 2 ? 0xffde9d : 0xec4842,
-          );
-      } else {
-        mass(V(x * 0.89, y + 2, z), 9, rand(7, 22), 8, 0x172b52);
-        for (let j = 0; j < 7; j++)
-          mass(V(x * 0.72, y + rand(1, 9), z + j * 2), 4, 2.9, 3.6, 0x123a4a);
       }
     }
     flush();
   }
-  if (c === 0 || c === 1 || c === 2)
-    pyramid(0, grade(finish) - 5, -finish - 41, 1.9);
-  if (c === 3 || c === 4) {
-    for (let j = -3; j <= 3; j++) {
-      box(
-        j * 10,
-        grade(finish) - 9,
-        -finish - 28,
-        10,
-        19 - abs(j) * 1.6,
-        10,
-        c === 4 ? pick(palette) : 0xdfa876,
-      );
-      box(
-        j * 10,
-        grade(finish) + 10 - abs(j) * 1.6,
-        -finish - 28,
-        10.6,
-        0.65,
-        10.6,
-        0xffda73,
-      );
+  if (c === 1) pyramid(0, grade(finish) - 5, -finish - 41, 1.9);
+  if (c === 0) {
+    // Facades under the rooftops drop away with the tiles.
+    for (let i = 0; i < 3; i++) {
+      const s = (i + 0.5) * L,
+        d = r.cut(i);
+      const hook = (u) => {
+        const p = ribbon(s + u, d);
+        return V(p.x, p.y + 3.46 - 0.72 * cos(0.16 * u), p.z);
+      };
+      for (let j = -16; j < 10; j++)
+        rod(hook(j), hook(j + 1), 0.061, 0.061, 0xffd457);
+      for (const j of [-16, 10]) {
+        const a = hook(j);
+        for (const k of [-1, 1]) {
+          const b = a.clone().add(V(2.94 * k, 0, 0));
+          rod(a, b, 0.12, 0.12, 0xffd349);
+          rod(b, b.clone().add(V(0, -5, 0)), 0.134, 0.17, 0x77293b);
+        }
+      }
+      const q = ribbon(s, -d);
+      box(q.x, q.y - 0.19, -s, q.w * 2, 1.14, 0.55, 0xd46641);
+      box(q.x, q.y + 0.89, -s, q.w * 2, 0.18, 0.63, 0xffce73);
     }
+    const y = grade(finish) - 12,
+      z = -finish - 34;
+    house(0, y, z, 30, 25, 0xf5c091);
+    for (const d of [-1, 1]) {
+      const x = d * 12;
+      house(x, y, z + 10, 8, 36, 0xf7cb92);
+      for (let j = 0; j < 3; j++)
+        box(x, y + 21 + j * 7, z + 10, 9, 0.53, 9, 0xffe399);
+      mass(V(x, y + 36, z + 10), 4, 5, 4, 0xc86a33);
+      rod(V(x, y + 39, z + 10), V(x, y + 45, z + 10), 0.18, 0.18, 0xffcf77);
+      box(x, y + 43, z + 10, 2.4, 0.28, 0.28, 0xffcf77);
+    }
+    flush();
   }
   // Suspended ribbons over the market and tangles of vines over the ravine.
-  if (c === 1 || c === 4) {
+  if (c === 1 || c === 0) {
     for (let j = 0; j < 13; j++) {
       const s = j * 21 + 8,
-        dy = grade(s) + 14 + 3 * sin(j * 4);
+        dy = grade(s) + 16 + 3 * sin(j * 4);
       for (const d of [-1, 1]) {
         rod(V(26 * d, dy - 29, -s), V(26 * d, dy, -s), 0.44, 0.24, hue);
       }
@@ -10596,8 +11489,8 @@ function makeEscapeView(r) {
       for (let i = 0; i < 24; i++) {
         const u = pt(i),
           v = pt(i + 1);
-        rod(u, v, 0.069, 0.069, c === 4 ? 0xf9b152 : 0x225332);
-        if (c === 4) {
+        rod(u, v, 0.069, 0.069, c === 0 ? 0xf9b152 : 0x225332);
+        if (c === 0) {
           const low = V(0, -1.37, 0);
           const col = pick(palette);
           quad(u, v, v.clone().add(low), u.clone().add(low), col);
@@ -10632,29 +11525,14 @@ function makeEscapeView(r) {
       }
     }
   }
-  if (c === 0 || c === 3) {
+  if (c === 0) {
     // Colonnades beyond the paths. Leave the entire walkable volume open.
     for (const side of [-1, 1])
       for (let s = 0; s < finish; s += 18) {
         const x = side * 30,
           y = grade(s),
           z = -s;
-        if (c === 3) {
-          box(x, y - 22, z, 5, 23, 5, 0xb4754b);
-          box(x, y, z, 5.6, 0.7, 5.65, 0xffcf77);
-          for (let j = 0; j <= 10; j++) {
-            const a = (j * PI) / 10;
-            box(
-              x,
-              y - 6 + 7 * sin(a),
-              z - 9 + 8.8 * cos(a),
-              4,
-              2.6,
-              2.82,
-              pick(stone),
-            );
-          }
-        } else {
+        {
           mass(V(x, y - 14, z), 8, 12, 10, 0x814831);
           tuft(V(x, y - 3, z), 4.3);
           for (let i = 0; i < 7; i++)
@@ -10669,70 +11547,6 @@ function makeEscapeView(r) {
       }
   }
   flush();
-  const beams = [];
-  if (c === 5) {
-    const y = grade(finish),
-      z = -finish - 68;
-    for (let j = 0; j < 9; j++)
-      rod(
-        V(0, y - 16 + j * 6, z),
-        V(0, y - 10 + j * 6, z),
-        8 - j * 0.48,
-        8 - (j + 1) * 0.48,
-        j % 2 ? 0xd54745 : 0xffe6a3,
-        14,
-      );
-    rod(V(0, y + 38, z), V(0, y + 40, z), 6, 6, 0x29284b, 14);
-    rod(V(0, y + 40, z), V(0, y + 46, z), 3.7, 3.7, 0xffdf75, 12);
-    rod(V(0, y + 46, z), V(0, y + 51, z), 5.4, 0.05, 0xbd503c, 12);
-    for (const s of [0, L, L * 2, finish + 68]) {
-      const beam = new T.Mesh(
-        new T.ConeGeometry(16, 118, 32, 1, true)
-          .translate(0, -59, 0)
-          .rotateX(-PI * 0.5),
-        new T.ShaderMaterial({
-          transparent: true,
-          side: T.DoubleSide,
-          depthWrite: false,
-          blending: T.AdditiveBlending,
-          vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec2 v;void main(){gl_FragColor=vec4(1.,.68,.22,.21*v.y);}`,
-        }),
-      );
-      beam.position.set(
-        s > finish ? 0 : 30,
-        s > finish ? y + 43 : grade(s) + 23,
-        -s,
-      );
-      root.add(beam);
-      beams.push(beam);
-      if (s <= finish) {
-        rod(
-          V(30, grade(s) - 14, -s),
-          V(30, grade(s) + 22, -s),
-          3.7,
-          2,
-          0xd99078,
-          10,
-        );
-        rod(
-          V(30, grade(s) + 22, -s),
-          V(30, grade(s) + 24, -s),
-          2.5,
-          2.5,
-          gold,
-          10,
-        );
-        rod(
-          V(30, grade(s) + 24, -s),
-          V(30, grade(s) + 27, -s),
-          3,
-          0.1,
-          0x991b28,
-        );
-      }
-    }
-  }
   // The refuge is visible above the last junction.
   const refuge = V(0, grade(finish) + 3.6, -finish);
   for (const d of [-1, 1]) {
@@ -10753,7 +11567,7 @@ function makeEscapeView(r) {
   const floorPos = floorGeo.attributes.position;
   for (let j = 0; j < floorPos.count; j++) {
     const s = -floorPos.getZ(j);
-    floorPos.setY(j, grade(s) - (sea ? 6.6 : 20));
+    floorPos.setY(j, grade(s) - 20);
   }
   const below = new T.Mesh(
     floorGeo,
@@ -10766,15 +11580,13 @@ function makeEscapeView(r) {
           ),
         },
         glow: {
-          value: C(
-            c === 5 ? 0x36eeff : sea ? 0x77fce8 : c === 0 ? 0xffab5a : 0x7ed7ac,
-          ),
+          value: C(c === 0 ? 0xffab5a : 0x7ed7ac),
         },
       },
       vertexShader: `uniform float front,seconds,safe;varying vec3 wp;varying float surge;
  void main(){vec3 p=position;float a=abs(p.x);
  surge=exp(-pow(abs((p.z+front-3.)/5.),2.));
- p.y+=surge*(1.-safe*.88)*(${sea ? "10.5" : "7."}+.52*sin(p.x*3.1+seconds*7.))+.55*sin(.82*p.z+seconds*3.+.54*p.x)+.33*cos(.91*p.x+seconds);
+ p.y+=surge*(1.-safe*.88)*(7.+.52*sin(p.x*3.1+seconds*7.))+.55*sin(.82*p.z+seconds*3.+.54*p.x)+.33*cos(.91*p.x+seconds);
  wp=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader: `uniform float seconds;uniform vec3 low,glow;varying vec3 wp;varying float surge;
  void main(){float ripple=sin(.61*wp.x+.26*wp.z+seconds)+cos(.42*wp.z-.84*wp.x+seconds*1.3);
@@ -10812,18 +11624,6 @@ function makeEscapeView(r) {
         3.02,
       );
     if (c === 1) ell(pivot, 0x468f44, 0, 5.14, 0, 0.81, 0.82, 1.73);
-    if (c === 2 || c === 4)
-      for (let j = 0; j < 5; j++)
-        plank(
-          pivot,
-          j % 2 ? 0xffeee0 : accent,
-          0,
-          j + 0.5,
-          1.47,
-          1.44,
-          0.95,
-          0.1,
-        );
     const warning = new T.Mesh(
       new T.PlaneGeometry(5.1, 3.72).rotateX(-PI / 2),
       new T.MeshBasicMaterial({
@@ -10884,31 +11684,20 @@ function makeEscapeView(r) {
       );
     }
   }
-  // A moving crest underneath the shark, caiman and sea serpent, with foam at the bow.
-  const wake = sea
-    ? new T.Mesh(
-        new T.PlaneGeometry(1, 1, 26, 34).rotateX(-PI / 2),
-        new T.ShaderMaterial({
-          uniforms: {
-            ...ctrl,
-            deep: { value: C(c === 5 ? 0x052867 : 0x008599) },
-          },
-          side: T.DoubleSide,
-          vertexShader: `varying vec3 point;void main(){point=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-          fragmentShader: `varying vec3 point;uniform float seconds;uniform vec3 deep;
-     void main(){float a=sin(point.z*5.+point.x*4.+seconds*6.)+.54*sin(point.x*3.-point.y*7.+seconds*4.);
-       float white=smoothstep(-1.7,-.14,point.y+.44*a);
-       vec3 tint=mix(deep,vec3(.12,.83,.94),clamp(.63+point.y*.087+.15*a,0.,1.));
-       gl_FragColor=vec4(mix(tint,vec3(.96,1.,1.),white),1.);
-       #include <colorspace_fragment>
-     }`,
-        }),
-      )
-    : null;
-  if (wake) {
-    wake.frustumCulled = false;
-    root.add(wake);
-  }
+  // The trolley and grip are attached to the same point as the drawn hands.
+  const handles = new T.Group();
+  root.add(handles);
+  const cords = [0, 1].map(() => {
+    const cord = link(handles, 0x1a303d, 0.026);
+    const wheel = ell(handles, 0xff901c, 0, 0, 0, 0.137, 0.134, 0.078);
+    const bar = plank(handles, 0xffdb44, 0, 0, 0, 0.56, 0.052, 0.064);
+    return (x, y, p) => {
+      wheel.position.set(x, y, p.z);
+      bar.position.copy(p).y += 1.38;
+      cord(wheel.position, bar.position);
+    };
+  });
+  const tow = (j, x, y, p) => cords[j](x, y, p);
   function frame(f, t) {
     root.visible = !!f;
     if (!f) return;
@@ -10916,45 +11705,7 @@ function makeEscapeView(r) {
     ctrl.seconds.value = t;
     ctrl.safe.value = cl(f.victory * 3);
     parts.count = bits.count = 0;
-    if (wake) {
-      const h = g.chaser;
-      wake.visible = !!h;
-      if (h) {
-        const pass =
-          h.mode === "track" ? 1 : cl(1 - (h.travel / h.aimDist) * 1.72);
-        const y = h.y + (c === 3 ? 0.73 : 0.45) - 8.6 * (1 - pass);
-        wake.position.set(h.x, y, h.z);
-        const v = wake.geometry.attributes.position;
-        for (let j = 0; j < v.count; j++) {
-          const x = ((j % 27) - 13) * 0.38,
-            z = (Math.floor(j / 27) - 17) * 0.4;
-          let height =
-            -0.54 * x * x - 0.27 * z * z + 0.39 * sin(t * 9 + x * 3 + z * 2);
-          // Water stays below the deck, even when the hunter changes sides.
-          const wx = h.x + x,
-            wz = h.z + z;
-          if (g.onDeck(wx, wz))
-            height = min(height, g.level(wx, wz) - y - 0.62);
-          v.setXYZ(j, x, height, z);
-        }
-        v.needsUpdate = true;
-        for (let j = 0; j < 52; j++) {
-          const a = j * 7.31,
-            k = (t * 1.5 + j * 0.173) % 1;
-          put(
-            bits,
-            h.x + cos(a) * (1 + k * 1.8),
-            y + 0.11 + k * 5 - 6 * k * k,
-            h.z + sin(a) * (1.8 + k * 2.7),
-            0.051,
-            0.105,
-            0.055,
-            j + k * 4,
-            0xd3ffff,
-          );
-        }
-      }
-    }
+    handles.visible = !!f.cable;
     if (f.victory) {
       const v = f.victory;
       for (let j = 0; j < 134; j++) {
@@ -10976,8 +11727,6 @@ function makeEscapeView(r) {
       }
     }
     halo.scale.setScalar(1 + 0.045 * sin(t * 4) + 0.48 * cl(f.victory));
-    for (const [j, m] of beams.entries())
-      m.rotation.set(0.35, 0.91 * sin(t * 0.71 + j) - 0.42, 0, "YXZ");
     for (const [i, { pivot, warning }] of gates.entries()) {
       const p = f.gates[i],
         v = p.age;
@@ -11007,10 +11756,10 @@ function makeEscapeView(r) {
           x = p.x + side * (p.w + 0.96),
           y = p.y - 22 * fall * fall,
           z = p.z;
-        const H = (c === 1 ? 12 : c === 5 ? 10 : 7.6) + 2.25 * cos(s * 3.8);
-        const wide = c === 2 ? 0.35 : c === 1 ? 0.93 : 1.41;
-        const body = c === 2 || c === 1 ? 0x71412e : c === 5 ? 0x392859 : base;
-        const cap = c === 5 ? 0x4deaff : c === 4 ? pickColor(s) : gold;
+        const H = (c === 1 ? 12 : 7.6) + 2.25 * cos(s * 3.8);
+        const wide = c === 1 ? 0.93 : 1.41;
+        const body = c === 1 ? 0x71412e : base;
+        const cap = gold;
         const local = (u, v, w, h, d, col, baseZ = 0, tilt = 0) => {
           put(
             parts,
@@ -11046,43 +11795,15 @@ function makeEscapeView(r) {
               );
             }
             local(1.46 * side, H * 0.76, 4.5, 0.4, 0.4, body, 0, side * 0.44);
-          } else if (c === 2) {
-            local(side * 1.6, H - 0.65, 4.5, 0.24, 0.28, gold);
-            for (let j = 0; j < 5; j++)
-              local(
-                side * (1.54 - 0.26 * j),
-                H - 1.14 - j * 0.87,
-                3.08 - 0.51 * j,
-                0.85,
-                0.105,
-                j % 2 ? 0xff6742 : 0xfff2c9,
-              );
-          } else if (c === 4) {
-            for (let j = 0; j < 5; j++)
-              local(
-                side * 1.4,
-                H * 0.68,
-                4.6,
-                0.24,
-                1.06,
-                j % 2 ? cap : 0xffde91,
-                j * 1.04 - 2,
-                -side * 0.21,
-              );
-            local(1.4 * side, 0.36, 3.27, 0.85, 4.64, cap);
           } else {
             local(0, H * 0.34, wide * 1.23, 0.47, wide * 1.23, cap);
             local(0, H * 0.56, wide * 1.07, 1.5, wide * 1.08, hue);
             local(0, H * 0.56, 0.72, 0.74, wide * 1.11, cap, 0, PI / 4);
-            if (c === 3)
-              for (const d of [-1, 1])
-                local(0.53 * d, H + 0.59, 0.52, 0.78, 1.34, body);
           }
           if (q > 0 && q < 1)
             burst(x + side * 2, y + 2, z, q * 1.53 - 0.58, 0.54, body);
         }
-        if (fall > 0 && fall < 1)
-          burst(p.x, p.y, z, fall, 1, sea ? 0xd4ffff : 0xffbd4f);
+        if (fall > 0 && fall < 1) burst(p.x, p.y, z, fall, 1, 0xffbd4f);
       }
     }
     for (const pool of [parts, bits]) {
@@ -11090,14 +11811,29 @@ function makeEscapeView(r) {
       if (pool.instanceColor) pool.instanceColor.needsUpdate = true;
     }
   }
-  function pickColor(s) {
-    return [0xff4b65, 0x06cfba, 0xff8623, 0xf72882, 0x63acff][abs(s / 6) % 5];
-  }
-  return { frame, root };
+  return { frame, root, tow };
 }
 
 ;
+// Both sets stay loaded for instant entry, death and replay without new network requests.
+const raceRoot = new T.Group();
+scene.add(raceRoot);
+const sportId = g.escapeLayout && [0, 4, 7, 10, 13, 16][g.escapeLayout.chapter];
+const raceCast = sportId
+  ? equip(
+      { grade: () => g.pitch },
+      raceRoot,
+      sportId,
+      false,
+      sportId === 4,
+      sportId === 7,
+      sportId === 13,
+      sportId === 10 || sportId === 16,
+    )
+  : null;
 window.ready = Promise.all([
+  raceCast?.faceCamille.drawings,
+  raceCast?.faceClara.drawings,
   foot ? runCamille.ready : faceCamille.drawings,
   foot ? runClara.ready : faceClara.drawings,
   Miette.ready,
@@ -11207,6 +11943,12 @@ function freeFrame(t, w, h) {
     camLead.set(0, 0, 0);
   }
   const run = g.finale;
+  const competing = !!(run && raceCast),
+    diving = run?.chapter === 4;
+  raceRoot.visible = competing;
+  for (const sprite of cast.sprites) sprite.visible = !competing;
+  Miette.actor.visible = !diving && !swim;
+  const { hull, paddlers, athletes, spray } = competing ? raceCast : cast;
   const intro = state === "intro",
     yaw = g.heading - PI;
   const pull = quiet || intro || secret ? 0 : g.drive.wind;
@@ -11217,7 +11959,7 @@ function freeFrame(t, w, h) {
     ((run
       ? intro
         ? 11.8
-        : 9.1
+        : [7.6, 7.3, 6.65, 7.9, 5.25, 7.72][run.chapter]
       : boat
         ? 7.5
         : bike
@@ -11230,7 +11972,7 @@ function freeFrame(t, w, h) {
   const height = run
     ? intro
       ? 5.4
-      : 5.15
+      : [4.1, 3.8, 2.85, 3.78, 1.52, 3.5][run.chapter]
     : secret
       ? 1.88
       : intro
@@ -11301,9 +12043,14 @@ function freeFrame(t, w, h) {
   }
   camera.position.copy(eye);
   if (run) {
-    const liftDeck = run.grade(-g.z + 8) - run.grade(-g.z);
-    target.y += 0.49 * liftDeck + 0.72;
-    camera.position.y = max(camera.position.y, run.grade(-eye.z) + 3.6);
+    const liftDeck = run.grade(-g.z + 8 * cos(a)) - run.grade(-g.z);
+    target.y += 0.47 * liftDeck + (diving ? -1.42 : run.water ? -0.27 : 0.2);
+    if (!diving)
+      camera.position.y = max(
+        camera.position.y,
+        g.level(eye.x, eye.z) + (run.water ? 1.67 : 2.4),
+      );
+    else camera.position.y = min(6.6, camera.position.y);
     if (run.victory && !quiet) {
       const pan = ease(run.victory / 1.45);
       camera.position.add(polar(pan * 6, a + 0.63, pan * 3.1));
@@ -11459,13 +12206,13 @@ function freeFrame(t, w, h) {
   const prev = history[0];
   hull.position.copy(pos);
   hull.rotation.set(
-    atanSlope(),
+    run?.water ? Math.atan(g.pitch) : atanSlope(),
     yaw,
     -g.lean * 0.18 + 0.043 * sin(now * 3.1),
     "YXZ",
   );
   hull.updateMatrixWorld();
-  if (boat)
+  if (boat || run?.chapter === 3 || run?.chapter === 5)
     spray(
       now,
       0,
@@ -11480,12 +12227,18 @@ function freeFrame(t, w, h) {
       const p = q.p.clone();
       if (!active && !held) {
         // Keep the partner alongside at speed, without choosing a side from the camera angle.
-        const lateral = surf ? 1.72 : bike ? 1.46 : 1.16;
+        const lateral =
+          surf || run?.chapter === 2
+            ? 1.72
+            : bike || run?.chapter === 1
+              ? 1.46
+              : 1.16;
         const f = max(cl(1 - p.distanceTo(pos) / 2.25), 0.94 * cl(speed / 8));
         const side = polar(f * lateral, q.heading + PI / 2);
         if (!g.gaps || q.above || g.onDeck(p.x + side.x, p.z + side.z))
           p.add(side);
-        if (!g.fly && !q.above && !reef) p.y = g.level(p.x, p.z, now);
+        if (!g.fly && !q.above && !reef && !diving)
+          p.y = g.level(p.x, p.z, now) + (run?.chapter === 2 ? 0.1 : 0);
       }
       if (held) {
         p.set(g.holding.x, terrain(g.holding.x, g.holding.z), g.holding.z);
@@ -11497,21 +12250,31 @@ function freeFrame(t, w, h) {
         p.x = mix(p.x, g.near.x + (active ? 0 : 1.04), f);
         p.z = mix(p.z, g.near.z - 0.25, f);
       }
-      if (foot) {
+      if (run?.cable) {
+        const cableS = -p.z,
+          gateS = run.gates[run.fork(cableS)].s;
+        const path = run.ribbon(cableS, run.cut(run.fork(cableS)));
+        const lineY = path.y + 3.46 - 0.72 * cos(0.16 * (cableS - gateS));
+        p.x = path.x + (active ? 0 : -0.89);
+        p.y = lineY - 1.77;
+        escapeView.tow(j, path.x, lineY, p);
+      }
+      if (foot && !competing) {
         const runner = j ? runClara : runCamille;
         runner.draw(
-          (held ? 0 : q.motion) / (j ? 2.87 : 3.22),
+          (held || run?.cable ? 0 : q.motion) / (j ? 2.87 : 3.22),
           {
             pos: p,
             heading: q.heading,
             rest: held ? 1 : q.rest,
-            grasp:
-              g.fly && !secret
+            grasp: run?.cable
+              ? 1
+              : g.fly && !secret
                 ? 0.89
                 : g.climb
                   ? 0.78 + 0.19 * sin(t * 12)
                   : cl(q.above * 0.27),
-            above: g.fly ? 99 : q.above,
+            above: g.fly || run?.cable ? 99 : q.above,
           },
           dt,
           null,
@@ -11520,7 +12283,7 @@ function freeFrame(t, w, h) {
       } else
         athletes[j](now, q.motion, p, q.heading - PI + g.spin, cl(g.jump / 3));
     }
-    if (surf)
+    if (surf || run?.chapter === 2)
       spray(
         now,
         0,
@@ -11528,7 +12291,7 @@ function freeFrame(t, w, h) {
         g.impact,
       );
   }
-  if (!swim)
+  if (!swim && !diving)
     Miette.draw(
       2 + (t % 7.5),
       pos
@@ -14691,61 +15454,118 @@ function escapeHints() {
   const towards = s < gate.s - 12 ? i : min(2, i + 1);
   const side = r.cut(towards);
   const center = Math.cos(offset) < 0.3;
-  el("#sector").textContent = "Finale · " + section + "/3";
+  const c = r.chapter,
+    delta = gate.s - s,
+    first = r.choices[i] == null;
+  const upcoming = delta > 0 && delta < max(21, 1.8 * r.pace);
+  const control = [
+    p.short ? "B · Tyrolienne" : "A · Muret",
+    p.short ? "A · Tremplin" : "B · Dérapage",
+    p.short ? "B · Tube" : "A · Aérien",
+    r.streak >= 3
+      ? "Vise les fanions"
+      : r.lastHand === -1
+        ? "B · Droite"
+        : "A · Gauche",
+    gate.passed
+      ? "Cherche la prochaine arche"
+      : abs(g.depth - gate.height) < 1.36
+        ? "Garde ce cap"
+        : g.depth < gate.height
+          ? "A · Remonte"
+          : "B · Plonge",
+    gate.lit ? "A · Percée" : "B · Balise",
+  ][c];
+  el("#sector").textContent = r.sport + " · " + section + "/3";
   el("#timer").textContent = remaining + " m";
-  el("#pace").textContent = "Chute à " + behind + " m";
+  el("#pace").textContent =
+    c === 4
+      ? "Air " + Math.ceil(r.oxygen) + " s"
+      : c === 3
+        ? "Cadence " + min(r.streak, 3) + "/3"
+        : c === 5
+          ? "Balises " + r.lights + "/3"
+          : (r.water ? "Vague à " : "Chute à ") + behind + " m";
   el("#task").textContent = r.victory
     ? "Refuge atteint"
     : remaining < 22
       ? "Rejoins l’anneau !"
       : center
         ? "◎ pour recentrer"
-        : s > gate.s - 20 && s < gate.s + 4
-          ? p.short
-            ? "Or · Saute la brèche"
-            : "Azur · Prends le large"
-          : side < 0
-            ? "← Or   ·   Azur →"
-            : "← Azur   ·   Or →";
+        : g.rowing
+          ? "A · Rame " + r.rows + "/3"
+          : c === 3 || c === 4 || upcoming || (c === 5 && first && gate.lit)
+            ? control
+            : side < 0
+              ? "← Or   ·   Azur →"
+              : "← Azur   ·   Or →";
   el("#task").style.color = "#ffdf87";
   el("#score").textContent = Math.round(g.velocity * 3.6) + " km/h";
   el("#distance").textContent = g.cool
-    ? "B · " + g.cool.toFixed(1) + " s"
-    : "B prêt";
+    ? "Esquive " + g.cool.toFixed(1) + " s"
+    : "Esquive prête";
   el("progress").value = cl(s / r.finish);
-  el("#a span").textContent = "Saut";
-  el("#b span").textContent = "Esquive";
-  el("#slide").textContent = "Turbo";
-  el("#slide").setAttribute("aria-label", "Turbo");
+  el("#a span").textContent = g.rowing ? "Rame" : r.buttons[0];
+  el("#b span").textContent = r.buttons[1];
+  el("#slide").textContent = h && h.mode !== "track" ? "Esquive" : "Turbo";
+  el("#slide").setAttribute("aria-label", "Esquive · Maintenir pour le turbo");
   el("#slide").classList.remove("lit", "cool");
   if (r.victory) el("#distance").textContent = "Arrivée";
   const alert =
     !r.victory && (!!r.loss || behind < 7 || (h && h.mode !== "track"));
   el("#game").classList.toggle("alarm", !!alert);
   const toast = el("#toast");
-  const delta = gate.s - s;
   let msg = "";
   if (r.victory) msg = "À l’abri !";
   else if (r.loss) msg = r.loss;
   else if (r.ready || !r.playing)
     msg = r.reason ? "Reprise · " + r.name : r.name;
   else if (h && h.mode !== "track")
+    msg = g.shield
+      ? "Esquive !"
+      : h.mode === "fire" || h.time < 0.27
+        ? "Touche le bouton violet !"
+        : g.peril.name + " · Prépare l’esquive";
+  else if (g.rowing) msg = "A · Rame encore " + (3 - r.rows) + " fois";
+  else if (c === 5 && gate.lit && !gate.burst)
     msg =
-      h.mode === "fire" || h.time < 0.33
-        ? "B · Esquive !"
-        : g.peril.name + " · Prépare B";
-  else if (behind < 7) msg = "La piste cède · Turbo !";
-  else if (delta > 0 && delta < 21) {
-    msg = p.short
-      ? delta < max(7.5, g.velocity * 0.57)
+      delta < -1
+        ? g.dash
+          ? "Droit devant !"
+          : "A · Perce la vague !"
+        : "Balise allumée · Prépare A";
+  else if (c === 5 && delta <= 23 && delta >= 0) msg = "B · Allume la balise !";
+  else if (c === 3 && first && !gate.passed && r.streak < 3)
+    msg = "Alterne A et B · " + r.streak + "/3";
+  else if (c === 4 && first && !gate.passed)
+    msg =
+      abs(g.depth - gate.height) < 1.36
+        ? "Traverse un anneau"
+        : control + " de " + abs(g.depth - gate.height).toFixed(1) + " m";
+  else if (r.cable) msg = "Tyrolienne !";
+  else if (c === 2 && p.short && delta < 17 && delta > -4)
+    msg = "Tiens B sous la vague !";
+  else if (c === 0 && p.short && delta < 17 && delta > 0)
+    msg = "B · Attrape le câble !";
+  else if (upcoming && (c === 0 || (c === 1 && p.short) || c === 2))
+    msg = g.jump
+      ? "Vise la réception"
+      : delta < max(6.6, g.velocity * 0.7)
         ? "A · Saute !"
-        : "Brèche · Prépare A"
-      : gate.age > 4.4
-        ? ""
-        : r.fall + " · Évite le rouge";
-  } else if (remaining < 22) msg = "Dernier sprint !";
-  else if (s < 11 && !r.attempts) msg = "Or · Saute     Azur · Contourne";
+        : "Prépare le saut";
+  else if (upcoming && c === 1) msg = "Serre l’extérieur · Évite le rouge";
+  else if (behind < 7) msg = "Tiens Turbo !";
+  else if (remaining < 22) msg = "Derniers mètres !";
   else if (g.time < g.drive.until) msg = g.drive.reward;
+  else if (s < 14)
+    msg = [
+      "Or · Câble   Azur · Saut",
+      "B en courbe · Relâche en sortie",
+      "Or · Tube   Azur · Figure",
+      "Vise les fanions",
+      "Cherche les bulles",
+      "Vise une balise",
+    ][c];
   toast.classList.toggle("pounce", !!alert || msg === "A · Saute !");
   toast.classList.toggle("skim", !alert && g.time < g.drive.until);
   toast.textContent = msg;
@@ -14793,7 +15613,11 @@ function escapeRadar() {
   p.fillStyle = "#ff3449a6";
   p.fillRect(-180, (s - r.front) * k, 360, 360);
   for (const gate of r.gates)
-    if (gate.age < 4.4) spot(gate.x, gate.z, "#ed0b45", 11);
+    if (r.water) {
+      if (!gate.passed)
+        for (const d of [-1, 1])
+          spot(r.ribbon(gate.s, d).x, gate.z, gate.lit ? "#baff6b" : "#fff", 9);
+    } else if (gate.age < 4.4) spot(gate.x, gate.z, "#ed0b45", 11);
   spot(0, -r.finish, "#fff9b4", 18);
   const h = g.chaser;
   if (h) {
@@ -14861,9 +15685,12 @@ function setupExpedition() {
         : "Évite les cercles d’impact.");
   if (g.escapeLayout) {
     if (g.finale) {
+      el("#place").textContent = "Finale · " + g.finale.sport;
       el("#mission").textContent = g.finale.name;
       el("#tips").textContent =
-        "A pour sauter · B pour esquiver · Violet pour le turbo. " +
+        (matchMedia("(pointer:coarse)").matches
+          ? "Balaie pour tourner la caméra. "
+          : "A = Espace · B = E · Turbo = Maj. ") +
         (journey.showcase ? "Essai sans sauvegarde." : "Reprise de la finale.");
     } else {
       el("#story").textContent +=
@@ -16166,7 +16993,10 @@ function makeSensations() {
       for (let k = 0; k < 2; k++) {
         const w = (k ? 1 : -1) * g.peril.radius;
         const { x, z } = g.peril.point(h, l, w);
-        const y = swim ? g.y - 0.56 : g.level(x, z, g.time) + 0.25;
+        const y =
+          swim || g.finale?.chapter === 4
+            ? g.y - 0.56
+            : g.level(x, z, g.time) + 0.25;
         v.setXYZ(j * 2 + k, x, y, z);
       }
     }
@@ -16662,9 +17492,11 @@ function openMap() {
       const quick = document.createElement("a");
       quick.href = "?n=" + (i * 3 + 3) + "&finale=1";
       quick.className = "quickFinale";
-      const record = journey.data.escapes?.[i * 3 + 3]?.time;
+      const record = journey.data.sportFinals?.[i * 3 + 3]?.time;
       quick.innerHTML =
-        "<b>✦</b> Finale seule <i>" +
+        "<b>✦</b> " +
+        ["Parkour", "VTT", "Surf", "Canoë", "Plongée", "Kayak"][i] +
+        " · Finale <i>" +
         (Number.isFinite(record) ? record + " s" : "Essai libre") +
         "</i>";
       block.append(quick);
