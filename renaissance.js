@@ -8356,7 +8356,7 @@ if (!home) {
   });
 }
 const hunter = new T.Group(),
-  rearCam = new T.PerspectiveCamera(43, 2.7, 0.1, 100);
+  rearCam = new T.PerspectiveCamera(43, 2.7, 0.1, 245);
 hunter.visible = false;
 rearCam.layers.set(1);
 if (!home) {
@@ -8524,7 +8524,9 @@ function rearView(w, h) {
   renderer.setScissorTest(true);
   renderer.setViewport(x, y, rw, rh);
   renderer.setScissor(x, y, rw, rh);
+  sky.position.copy(rearCam.position);
   renderer.render(scene, rearCam);
+  sky.position.copy(camera.position);
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
   hunter.visible = visible;
