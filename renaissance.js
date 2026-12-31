@@ -387,6 +387,9 @@ function landscape(n, original) {
         span,
         land: m + Math.round(Math.min(span * 0.29, pace * 1.72)),
         number: j,
+        // Move across the landing deck. A gold launch starts on the opposite side.
+        target: side * (j === 1 ? -0.5 : 0.48),
+        cutTarget: -side * (j === 2 ? 0.54 : 0.47),
       };
       branches.push(branch);
       tasks.push({ kind: "spring", s: m, x: 0, branch });
@@ -498,12 +501,165 @@ function landscape(n, original) {
 if (typeof module !== "undefined") module.exports = landscape;
 
 ;
+// Positions are metres across the strip. Integrate lateral momentum independently
+// from the path coordinate and camera. Tune the response in lane widths per second.
+function handling(g, fail, note) {
+  const { n, bound: w, basePace: pace, road } = g;
+  const water = [2, 7, 8, 10, 11, 13, 16, 17].includes(n);
+  const bike = n === 4,
+    surf = n === 7 || n === 8;
+  const cap = (v, l, h) => Math.max(l, Math.min(v, h));
+  const abs = Math.abs;
+  const response = water ? 0.14 : bike ? 0.12 : 0.097;
+  const traction = surf ? 2.45 : bike ? 2.22 : water ? 2.14 : 2.24;
+  const approach = (v, to, dt, tau) => v + (to - v) * (1 - Math.exp(-dt / tau));
+  Object.assign(g, {
+    lateral: 0,
+    edgeTime: 0,
+    slide: 0,
+    drifting: false,
+    skid: 0,
+    driftTime: 0,
+    kick: 0,
+    drifts: 0,
+    perfect: 0,
+    bend: 0,
+    brake: false,
+    coasting: false,
+    lean: 0,
+    airEnd: 0,
+  });
+  function clearDrift() {
+    g.slide = 0;
+    g.skid = 0;
+    g.driftTime = 0;
+    g.drifting = false;
+  }
+  function edge(dt) {
+    // The first strip of gravel / foam is recoverable. There is no invisible wall.
+    const overshoot = abs(g.x) / w - 1;
+    g.edgeTime =
+      overshoot > 0 ? g.edgeTime + dt : Math.max(0, g.edgeTime - dt * 4);
+    if (overshoot > 0) {
+      g.kick = 0;
+      g.driftTime = 0;
+      if (overshoot > 0.38 || g.edgeTime > 0.55) {
+        fail(
+          (water ? "Hors du chenal !" : "Sortie de piste !") +
+            (g.x < 0 ? " Corrige à droite." : " Corrige à gauche."),
+        );
+        return false;
+      }
+    }
+    return true;
+  }
+  function ground(dt, steer, brake, curve) {
+    const paceRatio = cap(g.velocity / pace, 0, 2);
+    const load = curve * pace;
+    // At full throttle the side force grows quadratically with speed.
+    // Preview the tangent just ahead, so a player can set up the next turn.
+    const preview = Math.max(2.4, g.velocity * 0.57);
+    g.bend = cap(
+      (((road.at(g.s + preview, 3) - road.at(g.s, 3)) * pace) / preview) * 1.65,
+      -1,
+      1,
+    );
+    g.kick = Math.max(0, g.kick - dt);
+    g.brake = brake && !g.flight;
+    const braking = g.brake;
+    const weight = cap(load * paceRatio * paceRatio * 1.22, -1.69, 1.69);
+    const sliding = braking && paceRatio > 0.46 && abs(steer) > 0.16;
+    g.drifting = sliding;
+    g.slide = approach(g.slide, sliding ? steer : 0, dt, sliding ? 0.17 : 0.14);
+    // A held brake by itself slows down. Banking into the curve keeps momentum.
+    const carve = sliding && steer * load > 0.042 && abs(g.x) < w;
+    const force = (g.flight ? 0.54 : braking ? 0.68 : 1) * weight;
+    const push = steer * traction * (sliding ? 1.12 : g.flight ? 0.83 : 1);
+    const target = w * (push - force);
+    const tau = sliding ? 0.203 : g.flight ? 0.145 : response;
+    g.lateral = approach(g.lateral, target, dt, tau);
+    g.x += g.lateral * dt;
+    g.lean = approach(
+      g.lean,
+      cap(0.54 * g.steer + 0.5 * g.turn + g.slide * 0.54, -1, 1),
+      dt,
+      0.12,
+    );
+    if (carve) {
+      g.driftTime += dt;
+      g.skid = cap(g.skid + dt * (0.94 + abs(weight) * 0.75), 0, 1);
+    } else if (braking) {
+      g.skid = Math.max(0, g.skid - dt * 0.42);
+      g.driftTime = Math.max(0, g.driftTime - dt * 0.45);
+    } else {
+      if (g.skid >= 0.48 && g.driftTime >= 0.29 && abs(g.x) < w && !g.flight) {
+        g.kick = 0.72 + 0.68 * g.skid;
+        g.drifts++;
+        note("Relance !");
+      }
+      g.skid = g.driftTime = 0;
+    }
+    g.coasting = braking && !sliding;
+    // A short hop gets evaluated at touchdown, not over the gap.
+    if (g.flight) {
+      g.x = cap(g.x, -w * 1.5, w * 1.5);
+      return true;
+    }
+    return edge(dt);
+  }
+  function launch(l) {
+    clearDrift();
+    g.brake = g.coasting = false;
+    g.edgeTime = g.turn = g.bend = 0;
+    g.lateral = cap(g.lateral * 0.48, -w, w);
+    g.kick = 0;
+    l.tolerance = (l.cut ? 0.36 : 0.41) * w;
+    l.crosswind = (l.cut ? 0.32 : 0.44) * -Math.sign(l.target) * w;
+  }
+  function fly(dt, steer) {
+    const l = g.leap;
+    const wind = l.crosswind * Math.sin(Math.PI * l.u);
+    g.steer = approach(g.steer, steer, dt, 0.105);
+    g.lean = approach(g.lean, g.steer * 0.85, dt, 0.17);
+    g.lateral = approach(g.lateral, steer * w * 1.82 + wind, dt, 0.16);
+    g.x = cap(g.x + g.lateral * dt, -1.46 * w, 1.46 * w);
+  }
+  function touchdown(l) {
+    const error = abs(g.x - (l?.target || 0)),
+      speed = abs(g.lateral) / w;
+    if (error > (l?.tolerance ?? w * 0.93) || abs(g.x) > w) {
+      fail(
+        l
+          ? "Hors de la cible ! Vise la bande verte en vol."
+          : "Réception hors piste ! Reviens au centre en vol.",
+      );
+      return false;
+    }
+    if (speed > (l ? 1.03 : 1.88)) {
+      fail("Réception en travers ! Relâche la direction avant de toucher.");
+      return false;
+    }
+    g.lateral *= 0.26;
+    g.edgeTime = 0;
+    g.impact = l ? 0.66 : 0.32;
+    if (error < w * (l ? 0.16 : 0.26) && speed < 0.43) {
+      g.kick = l ? 1.18 : 0.57;
+      g.perfect++;
+      note("Réception parfaite !");
+    } else if (l) note("Réception réussie !");
+    return true;
+  }
+  return { ground, launch, fly, touchdown };
+}
+if (typeof module !== "undefined") module.exports = handling;
+
+;
 // The race simulation is independent of the renderer and the camera.
 function createRun(n, resume) {
   const is = (...levels) => levels.includes(n);
   const swimming = is(2, 13),
     surfing = is(7, 8),
-    paddling = is(10, 11, 16, 17);
+    bicycle = n === 4;
   const chart = (
     typeof layout === "function" ? layout : require("./courses.js")
   )(n);
@@ -612,7 +768,7 @@ function createRun(n, resume) {
     ],
     [
       "Charge le kayak avec A sur les spirales. Traverse les racines, puis arrête-toi pour saisir les éclats avec B.",
-      "Glisser",
+      "Charger",
       "Prendre",
     ],
     [
@@ -730,6 +886,13 @@ function createRun(n, resume) {
     combo: 0,
   };
   const g = state;
+  const control = (
+    typeof handling === "function" ? handling : require("./handling.js")
+  )(g, fail, note);
+  if (valid) {
+    g.drifts = clamp(resume.drifts | 0, 0, 999);
+    g.perfect = clamp(resume.perfect | 0, 0, tasks.length);
+  }
   function note(text) {
     g.note = text;
     g.until = g.time + 1;
@@ -764,6 +927,8 @@ function createRun(n, resume) {
       peak: g.peak,
       cuts: g.cuts,
       lastCut: g.lastCut,
+      perfect: g.perfect,
+      drifts: g.drifts,
     };
   }
   function takeoff(f, cut) {
@@ -772,7 +937,7 @@ function createRun(n, resume) {
     const distance = cut ? f.chord : to - from;
     const duration = cut
       ? Math.max(2.28, Math.min(3.35, distance / (basePace * 1.78)))
-      : 1.39;
+      : 1.72;
     g.s = from;
     g.leap = {
       cut,
@@ -781,12 +946,14 @@ function createRun(n, resume) {
       distance,
       duration,
       u: 0,
+      target: bound * (cut ? f.cutTarget : f.target),
       origin: g.x,
       height:
         (cut ? 8.6 : 4.7) +
         f.number * 0.74 +
         (swimming ? 2.45 : n === 4 ? 1.15 : 0),
     };
+    control.launch(g.leap);
     g.armed = false;
     g.spin = g.jump = g.flight = 0;
     g.queuedUntil = 0;
@@ -798,22 +965,23 @@ function createRun(n, resume) {
     l.u = Math.min(1, l.u + dt / l.duration);
     const u = l.u;
     g.s = l.from + u * (l.to - l.from);
-    g.x = clamp(g.x + x * dt * 2, -bound, bound);
+    control.fly(dt, x);
     g.peak = Math.max(g.peak, g.velocity);
     g.motion += dt * 1.65;
     g.strokes += dt * 0.32;
     if (u < 1) return;
+    if (!control.touchdown(l)) return;
     g.leap = null;
     g.lastCut = l.cut;
     if (l.cut) g.cuts++;
     g.v = Math.min(g.velocity, basePace * 1.76);
-    g.impact = 0.66;
+
     g.steer = 0;
+    const result = g.note;
     pass();
     note(
-      l.cut
-        ? "Raccourci · −" + Math.round(l.to - l.from - l.distance) + " m"
-        : "Réception réussie !",
+      result +
+        (l.cut ? "  −" + Math.round(l.to - l.from - l.distance) + " m" : ""),
     );
   }
   function step(dt, input) {
@@ -875,16 +1043,8 @@ function createRun(n, resume) {
     }
     const steer = clamp(x, -1, 1);
     g.steer += (steer - g.steer) * Math.min(1, 12 * dt);
-    g.x = clamp(
-      g.x +
-        steer * dt * (paddling || surfing || n === 4 ? 5.8 : 4.15) -
-        dt *
-          g.turn *
-          Math.min(1.4, g.velocity / basePace) *
-          (n === 4 && b ? 0.32 : 0.76),
-      -bound,
-      bound,
-    );
+    const brake = !!input.brake || (bicycle && b);
+    if (!control.ground(dt, steer, brake, curvature)) return;
     if (
       branch &&
       g.armed &&
@@ -908,8 +1068,7 @@ function createRun(n, resume) {
         1.83,
       );
     if (!branch && (n === 13 || is(10, 11)) && A) g.boost = 1.36;
-    if (n === 4 && b) g.drifting = true;
-    else g.drifting = false;
+
     if (n === 13 && B) g.sonar = 1.7;
     if (!branch && is(12, 15) && A) g.hero = 1 - g.hero;
     if (k === "lens" && reach && A) g.opened = g.time;
@@ -924,24 +1083,23 @@ function createRun(n, resume) {
       distance >= -0.22 &&
       !g.flight
     ) {
-      g.duration = Math.max(
-        k === "zip" ? 1.32 : 1.04,
-        (distance + 2.3) / Math.max(g.velocity, basePace),
+      // A missed landing cannot earn a checkpoint. Bound the exit so closely
+      // spaced obstacles still leave room for steering and the next action.
+      const next = tasks[g.i + 1];
+      const runway = (next?.branch?.a ?? next?.s ?? end) - q.s;
+      g.airEnd =
+        q.s + Math.min(runway * 0.32, basePace * (k === "zip" ? 0.6 : 0.48));
+      g.duration = clamp(
+        (g.airEnd - g.s) / Math.max(g.velocity, basePace),
+        k === "zip" ? 1.05 : 0.82,
+        1.52,
       );
       g.queuedUntil = 0;
-      g.minAirSpeed = (distance + 2.1) / g.duration;
+      g.minAirSpeed = (g.airEnd - g.s) / g.duration;
       g.flight = g.duration;
       g.launch = g.s;
       g.action = k;
       g.impulse = g.duration;
-    }
-    if (g.flight > 0) {
-      g.flight = Math.max(0, g.flight - dt);
-      const f = 1 - g.flight / g.duration;
-      g.jump = Math.sin(Math.PI * f) * (g.action === "zip" ? 1.39 : 1);
-      g.spin = g.action === "flip" ? 2 * Math.PI * f : 0;
-    } else {
-      g.jump = g.spin = 0;
     }
     const throttle = clamp(y, -0.7, 1);
     // A clean pass launches a short surge. Each sector ends in a faster straight.
@@ -965,18 +1123,21 @@ function createRun(n, resume) {
     if (g.boost > 0) pace += basePace * 0.39;
     if (is(10, 11) && b) pace *= 0.36;
     if (n === 3 && b) pace *= 1.38;
-    if (n === 4 && b) pace *= 0.83;
+    if (g.brake) pace *= g.coasting ? 0.56 : 0.84;
+    if (g.kick > 0) pace *= 1 + 0.34 * Math.min(1, g.kick * 2);
+    if (g.edgeTime > 0 && !g.flight) pace *= 0.55;
     pace = Math.min(pace, basePace * 2.99);
     let target = running ? pace * (0.84 + 0.16 * throttle) : throttle * pace;
-    if (g.flight > 0) target = Math.max(target, g.minAirSpeed, pace);
+    if (g.flight > 0) target = g.minAirSpeed;
     if (n === 10 && g.s >= lip - 1 && g.s < lip + 13) target = 15.6;
     if (n === 10 && g.s >= lip + 13 && target < 0) target = 0;
     if (n === 6 && g.vault && g.impulse > 0) target = basePace;
     if (k === "duo" && g.held?.hero === g.hero) {
       g.x = g.held.x;
+      g.lateral = 0;
       target = 0;
     }
-    g.v += (target - g.v) * Math.min(1, dt * 14);
+    g.v += (target - g.v) * Math.min(1, dt * (g.brake ? 12 : 9));
     const previous = g.s;
     const last = tasks[g.i - 1];
     const floor = last?.branch
@@ -987,13 +1148,15 @@ function createRun(n, resume) {
     g.s = clamp(g.s + g.v * dt, Math.min(g.s, floor), end);
     if (branch) {
       if (previous < branch.a && g.s >= branch.a) {
-        if (g.armed && g.x * branch.side >= 0.62) {
+        if (g.armed && g.x * branch.side >= 0.62 && Math.abs(g.x) <= bound) {
           takeoff(branch, true);
           return;
         }
         g.armed = false;
       }
       if (g.s >= branch.m) {
+        if (Math.abs(g.x) > bound)
+          return fail("Sortie de piste ! Décolle entre les fanions.");
         if (!g.armed)
           return fail("Tremplin manqué. Appuie sur A au tremplin turquoise.");
         takeoff(branch, false);
@@ -1021,7 +1184,21 @@ function createRun(n, resume) {
     }
     if (branch) return;
     if (timed) {
-      if (g.s >= q.s && !(g.flight > 0 && g.action === k)) {
+      if (g.flight > 0) {
+        const f = clamp((g.s - g.launch) / (g.airEnd - g.launch), 0, 1);
+        g.flight = g.duration * (1 - f);
+        g.jump = Math.sin(Math.PI * f) * (k === "zip" ? 1.39 : 1);
+        g.spin = k === "flip" ? 2 * Math.PI * f : 0;
+        if (f >= 1) {
+          g.jump = g.spin = 0;
+          const previousPerfect = g.perfect;
+          if (!control.touchdown(null)) return;
+          pass();
+          if (g.perfect > previousPerfect) note("Réception parfaite !");
+        }
+        return;
+      }
+      if (g.s >= q.s) {
         fail(
           k === "zip"
             ? "Câble manqué. Utilise B au bord."
@@ -1031,13 +1208,13 @@ function createRun(n, resume) {
         );
         return;
       }
-      if (g.s >= q.s) pass();
+
       return;
     }
     if (chase) {
       if (k === "crest" && B && aligned && distance <= g.cue)
         g.pressed = g.i + 1;
-      if (k === "drift" && distance < basePace * 1.35 && aligned && b)
+      if (k === "drift" && distance < basePace * 2.15 && g.drifting)
         g.ride += dt;
       if (k === "tube" && distance <= basePace * 1.35 && b && aligned)
         g.ride += dt;
@@ -1046,8 +1223,8 @@ function createRun(n, resume) {
         return fail("Le rocher coupe la piste. Passe sur un côté.");
       if (k === "roots" && !g.charge)
         return fail("La lueur du plancton s’est éteinte. Traverse plus vite.");
-      if (k === "drift" && g.ride < 0.18)
-        return fail("Maintiens B dans la courbe.");
+      if (k === "drift" && g.ride < 0.14)
+        return fail("Tourne en maintenant B avant la porte.");
       if (k === "tube" && g.ride < 0.32)
         return fail("Accroupis-toi plus tôt avec B sous la vague.");
       if (k === "crest" && g.pressed !== g.i + 1)
@@ -1332,9 +1509,13 @@ const voidAt = (s) => g.branches.some((f) => s >= f.m + 1 && s < f.land - 1);
 // the two actual endpoint elevations, independent of the ravine floor below.
 function jumpPoint(l, x, base = 0) {
   const u = l.u,
-    from = along(l.from, l.origin, track(l.from) + base),
-    to = along(l.to, x, track(l.to) + base);
+    from = along(l.from, 0, track(l.from) + base),
+    to = along(l.to, 0, track(l.to) + base);
   const p = from.clone().lerp(to, u);
+  // Air steering changes position now, rather than only at the destination.
+  const h = mix(routeMap.at(l.from, 3), routeMap.at(l.to, 3), ease(u));
+  p.x += x * cos(h);
+  p.z += x * sin(h);
   p.y =
     mix(from.y + (l.cut ? 0.88 : 1.02), to.y, u) + 4 * l.height * u * (1 - u);
   return p;
@@ -2585,7 +2766,10 @@ function skyGates() {
       const hue = cut ? 0xffbe28 : 0x42ffef;
       for (let j = 1; j <= 13; j++) {
         l.u = j / 14;
-        const p = jumpPoint(l, l.origin);
+        const p = jumpPoint(
+          l,
+          mix(l.origin, g.bound * (cut ? f.cutTarget : f.target), ease(l.u)),
+        );
         p.y += 0.86;
         const hoop = j === 7 || (cut && (j === 3 || j === 11));
         const geo = hoop
@@ -2599,8 +2783,54 @@ function skyGates() {
         );
         group.add(ring);
       }
-      scene.add(group);
+      // Mint landing deck. Its width and centre are the collision interval.
+      const target = g.bound * (cut ? f.cutTarget : f.target);
+      const half = g.bound * (cut ? 0.36 : 0.41);
+      const pad = new T.Group();
+      pad.position.copy(
+        along(
+          to,
+          target,
+          track(to) + (swim ? -0.3 : surf || boat ? 0.28 : 0.12),
+        ),
+      );
+      pad.rotation.order = "YXZ";
+      pad.rotation.y = -routeMap.at(to, 3);
+      pad.rotation.x = Math.atan(routeMap.grade(to));
+      const rim = new T.MeshBasicMaterial({
+        color: 0x68ffbb,
+        side: T.DoubleSide,
+      });
+      const fill = new T.MeshBasicMaterial({
+        color: 0x0cc988,
+        transparent: true,
+        opacity: 0.57,
+        depthWrite: false,
+        side: T.DoubleSide,
+      });
+      const rect = new T.Mesh(new T.PlaneGeometry(half * 2, 3.8), fill);
+      rect.rotation.x = -PI / 2;
+      pad.add(rect);
+      for (const d of [-1, 1]) {
+        const stripe = new T.Mesh(new T.BoxGeometry(0.09, 0.08, 3.9), rim);
+        stripe.position.x = half * d;
+        pad.add(stripe);
+        const stake = new T.Mesh(
+          new T.CylinderGeometry(0.035, 0.05, 1.52, 6),
+          rim,
+        );
+        stake.position.set(half * d, 0.76, -1.86);
+        pad.add(stake);
+      }
+      const bull = new T.Mesh(new T.RingGeometry(0.69, 0.87, 32), rim);
+      bull.rotation.x = -PI / 2;
+      bull.position.y = 0.055;
+      bull.scale.set(half, 1.7, 1);
+      pad.add(bull);
+      scene.add(group, pad);
       fx.push((t, s) => {
+        pad.visible =
+          s > from - 18 && s < to + 5 && (!g.leap || g.leap.cut === cut);
         group.visible =
           s > from - 44 && s < to + 1 && (!g.leap || g.leap.cut === cut);
       });
@@ -2733,6 +2963,42 @@ if (!home) {
     }
     if (vertices.length) batch();
   }
+  // Paired studs mark the actual driving width on every surface, including
+  // open water. Outer chevrons point into the turn before the apex.
+  for (let z = 1; z < lengthM - 1; z += 2.9) {
+    if (voidAt(z) || crossing(z) || (id === 10 && z > lip - 1 && z < lip + 13))
+      continue;
+    const curve = routeMap.curve(z + g.basePace * 0.43) * g.basePace;
+    const y = track(z) + bed(z) + (swim ? -0.66 : boat || surf ? 0.26 : 0.068);
+    const sharp = abs(curve) > 0.31;
+    for (const d of [-1, 1]) {
+      const x = d * g.bound;
+      const outside = sharp && curve * d < 0;
+      const color = outside ? 0xffab42 : night ? 0x52edff : 0xfff1b6;
+      if (boat || surf || swim) {
+        mass(V(x, y, -z), 0.093, 0.115, 0.22, color);
+      } else {
+        const p = (a, b) => V(x + a, track(z + b) + 0.08, -z - b);
+        quad(
+          p(-0.05, -0.38),
+          p(0.05, -0.38),
+          p(0.05, 0.38),
+          p(-0.05, 0.38),
+          color,
+          1.25,
+        );
+      }
+      if (outside && Math.round(z / 2.9) % 2 === 0) {
+        const edge = x + d * 0.47;
+        const pos = (h, k) => V(edge + d * k, y + 0.8 + h, -z);
+        rod(pos(-1, 0), pos(-0.06, 0), 0.044, 0.044, 0x293a43, 5);
+        for (let v of [-1, 1])
+          rod(pos(0.22 * v, 0.16), pos(0, -0.14), 0.078, 0.078, 0xffac20, 5);
+      }
+    }
+    if (vertices.length > 6500) batch();
+  }
+  if (vertices.length) batch();
   // Cull by the extent of each set, never by viewing direction. Orbit remains free.
   const scenery = [];
   for (const o of scene.children) {
@@ -2818,7 +3084,8 @@ if (!home && !reducedMotion) {
   scene.add(ribbonsMesh);
   fx.push((t, s) => {
     ribbonsMesh.visible = g.rush > 0.05;
-    mat.uniforms.rush.value = g.rush * cl(cos(offset) * 1.3);
+    mat.uniforms.rush.value =
+      (g.rush + 0.19 * min(1, g.kick * 3)) * cl(cos(offset) * 1.3);
     mat.uniforms.clock.value = s / (g.basePace * 0.9);
     mat.uniforms.turn.value = g.steer * 0.32;
   });
@@ -2856,7 +3123,7 @@ const wakeDust =
           const dt = cl(t - prev);
           prev = t;
           lastS = s;
-          const drift = g.drifting ? g.steer : 0;
+          const drift = g.slide;
           for (let i = 0; i < count; i++) {
             const [a, b, c] = scatter[i],
               j = i * 3;
@@ -2882,7 +3149,9 @@ const wakeDust =
               base[j + 1] + (swim ? 1.12 * u : 3 * u * (1 - u)) * (a + 0.19);
             positions[j + 2] = base[j + 2] + u * (1 + c);
           }
-          mat.opacity = g.leap ? 0 : 0.62 * g.rush;
+          mat.opacity = g.leap
+            ? 0
+            : cl(0.62 * g.rush + 0.38 * abs(drift) + 0.43 * g.impact);
           geo.attributes.position.needsUpdate = true;
         };
       })();
@@ -7083,9 +7352,13 @@ function athlete(boy, face) {
               : 0,
       yaw,
       surf
-        ? -0.22 * g.turn + 0.14 * sin(t * 3) + 0.33 * jump + 0.22 * g.steer
+        ? -0.18 * g.turn -
+            g.lean * 0.31 +
+            0.14 * sin(t * 3) +
+            0.33 * jump +
+            0.22 * g.steer
         : bike
-          ? -g.turn * 0.32 - g.steer * 0.25 + 0.084 * sin(t * 2)
+          ? -g.turn * 0.22 - g.lean * 0.38 + 0.084 * sin(t * 2)
           : 0,
     );
     torso.position.set(
@@ -7536,7 +7809,11 @@ function frame(t, w, h) {
         ease(flight.u),
       )
     : routeMap.at(s, 3);
-  const yaw = -heading - g.steer * 0.23 * (1 - arc);
+  const yaw =
+    -heading -
+    g.steer * 0.23 * (1 - arc) -
+    g.slide * 0.48 -
+    arc * g.lean * 0.27;
   const slope = Math.atan(routeMap.grade(s));
   const take = flight ? 0 : launchLift(s, g.x);
   const jump = g.jump;
@@ -7594,7 +7871,7 @@ function frame(t, w, h) {
       depth * 0.68 +
       (flight ? 0.56 * sin(tau * flight.u) : slope),
     yaw,
-    0.068 * sin(t * 6) - g.steer * 0.09 - 0.19 * g.turn * (1 - arc),
+    0.068 * sin(t * 6) - g.lean * 0.23 - 0.13 * g.turn * (1 - arc),
   );
   hull.updateMatrixWorld();
   const dist =
@@ -7671,7 +7948,7 @@ function frame(t, w, h) {
   camera.rotateZ(
     0.037 * sin(theta * 2) -
       rush *
-        (g.steer * (g.drifting ? 0.092 : 0.046) + g.turn * 0.077 * (1 - arc)) *
+        (g.lean * 0.069 + g.slide * 0.031 + g.turn * 0.061 * (1 - arc)) *
         cos(theta),
   );
   camera.updateMatrixWorld();
@@ -7681,10 +7958,17 @@ function frame(t, w, h) {
       t,
       s,
       paddlers.map((fn) => fn(t)),
-      (id === 10 ? exp(-abs(s - lip - 12)) : 0) + g.impact,
+      (id === 10 ? exp(-abs(s - lip - 12)) : 0) +
+        g.impact +
+        abs(g.slide) * 0.55,
     );
   if (surf)
-    spray(t, s, [along(s, x - 1, y), along(s, x + 1, y)], 0.13 + g.impact);
+    spray(
+      t,
+      s,
+      [along(s, x - 1, y), along(s, x + 1, y)],
+      0.13 + g.impact + abs(g.slide) * 0.63,
+    );
   if (wakeDust) wakeDust(t, x, s, y);
   for (let i = 0; i < 2; i++) {
     let d = i === 0 ? 1 : -1;
@@ -7711,7 +7995,7 @@ function frame(t, w, h) {
           pos: flight
             ? flying(px, z)
             : along(z, px, track(z) + jump * 1.04 + climb + launchLift(z, px)),
-          heading: PI - heading - g.steer * 0.24,
+          heading: PI + yaw,
           grasp: flight
             ? arc * 0.75
             : g.action === "zip" && g.flight
@@ -7743,10 +8027,7 @@ function frame(t, w, h) {
         p,
         home
           ? (d * PI) / 2
-          : yaw +
-              g.spin +
-              (flight && surf ? tau * ease(flight.u) : 0) -
-              (g.drifting ? 0.39 * g.steer : 0),
+          : yaw + g.spin + (flight && surf ? tau * ease(flight.u) : 0),
         jump,
       );
     }
@@ -7883,10 +8164,12 @@ el("#tips").textContent =
   (home
     ? ""
     : matchMedia("(pointer:coarse)").matches
-      ? "Pousse le joystick vers le haut pour avancer. "
-      : "Flèches ou ZQSD pour avancer et tourner. Espace = A, E = B. ") +
-  (home ? "" : "Or + A pour couper, sinon A sur le tremplin turquoise. ") +
-  "Glisse sur le décor pour tourner la caméra.";
+      ? "Joystick vers le haut. Tiens Glisse et tourne, relâche pour accélérer. "
+      : "Flèches ou ZQSD · A = Espace · B = E · Maj + direction pour déraper. ") +
+  (home
+    ? ""
+    : "A sur l’or pour couper ou sur le turquoise pour sauter. Vise le vert puis redresse-toi. ") +
+  "Balaie le décor pour tourner la caméra.";
 function openMap() {
   if (state === "play") pauseGame();
   const nav = el("nav");
@@ -7937,7 +8220,7 @@ function clear() {
   dx = dy = 0;
   tapA = tapB = false;
   knob.style.transform = "";
-  for (const s of ["#a", "#b"]) el(s).classList.remove("down");
+  for (const s of ["#a", "#b", "#slide"]) el(s).classList.remove("down");
 }
 function enter() {
   if (!loaded) return;
@@ -7951,7 +8234,8 @@ function enter() {
     g.note = "Sauvegarde indisponible";
     g.until = g.time + 4;
   }
-  el("#trail").hidden = home;
+  el("#trail").hidden = el("#slide").hidden = el("#line").hidden = home;
+  if (!home) hints();
   el("#stick").hidden = el("#pad").hidden = el("#status").hidden = home;
   audio();
 }
@@ -7984,7 +8268,13 @@ function panel(label, heading, result, button, fn) {
 function pauseGame() {
   if (state !== "play") return;
   state = "pause";
-  panel("Pause · " + places[group], title, g.story, "Reprendre", enter);
+  panel(
+    "Pause · " + places[group],
+    title,
+    home ? g.story : g.story + " " + el("#tips").textContent,
+    "Reprendre",
+    enter,
+  );
 }
 function end() {
   state = g.status;
@@ -8003,7 +8293,11 @@ function end() {
         g.tasks.length +
         " objectifs · " +
         g.cuts +
-        "/3 raccourcis · Pointe à " +
+        "/3 raccourcis · " +
+        g.drifts +
+        " relances · " +
+        g.perfect +
+        " réceptions parfaites · Pointe à " +
         Math.round(g.peak * 3.6) +
         " km/h" +
         (journey.trial
@@ -8020,7 +8314,11 @@ function end() {
     panel(
       "Nouvelle tentative",
       g.message,
-      g.story,
+      g.leap || (g.airEnd >= g.s && g.airEnd > 0)
+        ? "Déplace le curseur blanc dans le vert. Relâche la direction avant le contact pour stabiliser la réception."
+        : g.edgeTime > 0
+          ? "Ralentis avant le virage. Tiens Glisse et tourne vers l’intérieur, puis relâche en sortie."
+          : g.story,
       resumePoint ? "Au dernier repère" : "Réessayer",
       () => replay(resumePoint),
     );
@@ -8039,9 +8337,9 @@ function centerCamera() {
 el("#resetCam").onclick = centerCamera;
 function press(action) {
   if (action === "a") tapA = true;
-  else tapB = true;
+  else if (action === "b") tapB = true;
 }
-for (const action of ["a", "b"]) {
+for (const action of ["a", "b", "slide"]) {
   const button = el("#" + action);
   button.onpointerdown = (e) => {
     if (state !== "play") return;
@@ -8147,6 +8445,7 @@ function input() {
     y: dy || keyState("ArrowUp", "KeyW") - keyState("ArrowDown", "KeyS"),
     a: down.includes("a") || keys.has("Space"),
     b: down.includes("b") || keys.has("KeyE"),
+    brake: down.includes("slide") || !!keyState("ShiftLeft", "ShiftRight"),
     A: tapA,
     B: tapB,
   };
@@ -8164,7 +8463,10 @@ function hints() {
   let focus = "",
     info = "",
     showDirection = true;
-  if (g.rowing) {
+  if (g.flight) {
+    info = "Réception · reviens au centre";
+    showDirection = false;
+  } else if (g.rowing) {
     focus = "A";
     info = "Rame encore " + g.rowing + " fois";
     showDirection = false;
@@ -8228,8 +8530,8 @@ function hints() {
         info = "Contourne le rocher";
         break;
       case "drift":
-        info = "Tiens B en courbe";
-        focus = d < g.basePace * 1.35 ? "B" : "";
+        info = g.ride >= 0.14 ? "Vise la porte" : "B + direction";
+        focus = g.ride < 0.14 && d < g.basePace * 2.15 ? "B" : "";
         break;
       case "link":
       case "climb":
@@ -8331,6 +8633,7 @@ function hints() {
   el("#toast").hidden =
     g.time > g.until || !g.note || !!focus || g.note === "Bien joué !";
   el("#toast").textContent = g.note;
+  drivingHints();
 }
 function tick(delta) {
   if (home) {
@@ -8478,4 +8781,76 @@ function drawTrail() {
   pen.globalCompositeOperation = "destination-in";
   pen.fillRect(0, 0, 360, 180);
   pen.restore();
+}
+
+// The same horizontal scale is used in turns and in the air. White shows the
+// rider, gold predicts lateral travel after releasing the steering input.
+function drivingHints() {
+  const line = el("#line"),
+    zone = el("#zone"),
+    slide = el("#slide");
+  const w = g.bound,
+    l = g.leap,
+    airborne = !!(l || g.flight),
+    dir = Math.sign(g.x);
+  const point = (x) => max(1, min(99, 50 + (38 * x) / w)) + "%";
+  const ahead = g.x + g.lateral * (airborne ? 0.16 : 0.13);
+  el("#pin").style.left = point(g.x);
+  el("#ghost").style.left = point(ahead);
+  el("#ghost").hidden = abs(ahead - g.x) < 0.09 * w;
+  zone.hidden = !airborne;
+  slide.classList.toggle("full", g.skid >= 0.48 && g.driftTime >= 0.29);
+  slide.textContent =
+    g.skid >= 0.48 && g.driftTime >= 0.29
+      ? "Relâche"
+      : g.coasting
+        ? "Frein"
+        : "Glisse";
+  const arrow = (s) => (s < 0 ? "← " : "→ ");
+  let label = "Garde ta ligne",
+    tone = "";
+  if (airborne) {
+    const aim = l?.target ?? 0,
+      r = l?.tolerance ?? w * 0.93;
+    zone.style.width = (76 * r) / w + "%";
+    zone.style.left = point(aim);
+    if (abs(aim - g.x) > r || abs(g.x) > w) {
+      label = arrow(aim - g.x) + "Vise le vert";
+      tone = "gold";
+    } else if (abs(g.lateral) > w * (l ? 0.75 : 1.55)) {
+      label = "Relâche la direction";
+      tone = "gold";
+    } else {
+      label =
+        abs(aim - g.x) < w * 0.16 && abs(g.lateral) < w * 0.43
+          ? "Plein centre !"
+          : "Bien aligné";
+      tone = "ready";
+    }
+  } else if (g.edgeTime > 0 || (abs(g.x) > w * 0.87 && dir * g.lateral > 0)) {
+    label = arrow(-g.x) + "Reviens en piste";
+    tone = "warn";
+  } else if (g.skid >= 0.48 && g.driftTime >= 0.29) {
+    label = "Relâche · Turbo !";
+    tone = "gold";
+  } else if (g.drifting) {
+    label =
+      "Dérapage · " +
+      Math.round(100 * min(1, g.skid / 0.48, g.driftTime / 0.29)) +
+      " %";
+    tone = "gold";
+  } else if (g.coasting) {
+    label = "Freinage";
+  } else if (abs(g.bend) > 0.3) {
+    label =
+      arrow(g.bend) +
+      (abs(g.bend) > 0.72 ? "Virage serré" : "Virage") +
+      (g.bend < 0 ? " à gauche" : " à droite");
+    if (abs(g.bend) > 0.72) tone = "gold";
+  } else if (g.kick > 0.05) {
+    label = "Accélération";
+    tone = "gold";
+  }
+  line.className = tone;
+  el("#caption").textContent = label;
 }

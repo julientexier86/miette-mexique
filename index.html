@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="109">
+    <meta name="miette-build" content="110">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -464,13 +464,78 @@
       }
       @media(max-width:540px){#trail{bottom:calc(var(--bottom) + 108px);width:125px}}
       @media(max-height:340px){#trail{width:96px;bottom:var(--bottom)}}
+      #slide {
+        position:absolute;
+        right:var(--edge);
+        bottom:calc(var(--bottom) + clamp(90px,16vmin,125px));
+        min-height:48px;
+        min-width:78px;
+        padding:6px 12px;
+        background:#0b3145eb;
+        font-size:14px;
+        font-weight:850;
+        border:2px solid #c9fcff;
+        box-shadow:0 3px 14px #03213352;
+        color:#c1fff2;
+      }
+      #slide.down {color:var(--ink);background:var(--aqua)}
+      #slide.full {color:var(--ink);background:var(--gold);border-color:#fffdcb}
+      #line {
+        position:absolute;
+        top:var(--top);
+        left:50%;
+        transform:translateX(-50%);
+        padding:6px 14px 10px;
+        background:#062b3cea;
+        color:#d5fbff;
+        border-radius:17px;
+        width:clamp(182px,22vw,226px);
+        font-variant-numeric:tabular-nums;
+        font-size:13px;
+        text-align:center;
+        box-shadow:0 3px 16px #04263648;
+        font-weight:800;
+      }
+      #line.warn {background:#831d2bf5;color:white}
+      #line.ready {background:#00483bf5;color:#98ffce}
+      #line.gold {color:var(--gold)}
+      #line b {display:block;white-space:nowrap;line-height:19px}
+      #rail {
+        margin-top:5px;
+        height:7px;
+        border-radius:4px;
+        position:relative;
+        background:linear-gradient(to right,#ff7765 12%,#65929d 12% 49.5%,white 49.5% 50.5%,#65929d 50.5% 88%,#ff7765 88%);
+      }
+      #zone,#pin,#ghost {position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:8px}
+      #zone {height:100%;background:#32edaa}
+      #pin {width:6px;height:15px;background:#fff;box-shadow:0 0 0 1.5px #0f233e}
+      #ghost {width:7px;height:7px;background:#ffca44;box-shadow:0 0 0 1px #0f233e}
+      @media(min-width:840px) { #status{max-width:calc(50vw - var(--edge) - 128px)} }
+      @media(max-width:839px) and (orientation:landscape) {
+        #line {left:auto;right:var(--edge);top:calc(var(--top) + 52px);transform:none}
+        #toast {top:var(--top);font-size:12px}
+      }
+      @media(max-width:620px) and (orientation:portrait){
+        #line {top:calc(var(--top) + 137px)}
+        #toast {top:calc(var(--top) + 192px)}
+      }
+      @media(min-width:621px) and (max-width:839px) and (orientation:portrait){
+        #line {top:calc(var(--top) + 96px)}
+        #toast {top:calc(var(--top) + 146px)}
+      }
+      @media(max-width:719px) and (orientation:landscape) {
+        #toast{top:calc(var(--top) + 83px);left:var(--edge);transform:none}
+        #status{max-width:53vw}
+        #line{font-size:12px;width:169px}
+      }
     </style>
   </head>
   <body>
     <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
     <main id="intro">
       <section>
-        <small>Mexique 2027 · Renaissance 3D</small>
+        <small>Mexique 2027 · Renaissance 3D · V110</small>
         <h1>La poursuite<br />de <em>Miette</em></h1>
         <small id="place"></small>
         <strong id="mission">Chargement du voyage…</strong>
@@ -500,6 +565,10 @@
           ◎</button
         ><button id="pause" class="round" aria-label="Pause">Ⅱ</button>
       </header>
+      <div id="line" hidden><b id="caption"></b>
+        <div id="rail"><i id="zone"></i><i id="ghost"></i><i id="pin"></i></div>
+      </div>
+      <button id="slide" aria-label="Freiner et déraper" hidden>Glisse</button>
       <div id="toast" hidden></div>
       <canvas id="trail" width="360" height="180" aria-hidden="true"></canvas>
       <div id="stick" role="group" aria-label="Joystick"><i id="knob"></i></div>
@@ -540,7 +609,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=109"></script>
-    <script src="./renaissance.js?v=109" onerror="fault()"></script>
+    <script src="./journey.js?v=110"></script>
+    <script src="./renaissance.js?v=110" onerror="fault()"></script>
   </body>
 </html>

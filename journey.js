@@ -148,25 +148,50 @@ const journey = (() => {
 })();
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const indicator = document.getElementById("offline");
+  let confirmed = null;
+  let retry;
+  let request = 0,
+    attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build === "109" && e.data.downloaded)
+    if (e.data?.build !== "110" || confirmed) return;
+    if (e.data.assetError)
+      indicator.textContent =
+        "Installation interrompue · Rouvre le jeu en ligne";
+    if (e.data.downloaded)
       indicator.textContent =
         "Hors ligne · " + e.data.downloaded + " / " + e.data.total;
   });
   function verify() {
+    clearTimeout(retry);
     const worker = navigator.serviceWorker.controller;
-    if (!worker) return;
+    if (!worker || confirmed === worker) return;
+    const token = ++request;
+    // Ignore stale replies if the active worker changes on first installation.
+    // Retry an unanswered status request after the worker finishes activating.
+    if (++attempts < 4) retry = setTimeout(verify, 4500);
     const channel = new MessageChannel();
     channel.port1.onmessage = ({ data }) => {
       channel.port1.close();
+      if (token !== request || worker !== navigator.serviceWorker.controller)
+        return;
+      clearTimeout(retry);
+      confirmed = data.build === "110" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "109" && data.complete
+        data.build === "110" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };
     worker.postMessage("offline-status", [channel.port2]);
   }
-  navigator.serviceWorker.addEventListener("controllerchange", verify);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    confirmed = null;
+    attempts = 0;
+    verify();
+  });
+  navigator.serviceWorker.ready.then(verify);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) verify();
+  });
   navigator.serviceWorker
     .register("./sw.js", { updateViaCache: "none" })
     .then(verify)
