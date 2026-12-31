@@ -120,7 +120,11 @@ const journey = (() => {
       : unlocked3D();
   const want = Number(params.get("n")),
     id = want >= 1 && want <= 19 && Number.isInteger(want) ? want : suggested;
-  const trial = id > unlocked() || params.get("essai") === "1";
+  const showcase =
+    id % 3 === 0 &&
+    params.get("finale") === "1" &&
+    params.get("piste") !== "112";
+  const trial = showcase || id > unlocked() || params.get("essai") === "1";
   // Keep the V111 race and the free garden in different slots. Both unlock level six.
   const garden = id === 5 && params.get("piste") !== "111";
   const free = id !== 19 && id !== 5 && params.get("piste") !== "112";
@@ -154,6 +158,13 @@ const journey = (() => {
         if (d.roam) delete d.roam[id];
         d.wins[id] ??= 0;
         d.explored ??= {};
+        if (result.finale?.finishTime) {
+          d.escapes ??= {};
+          const time = Number(result.finale.finishTime.toFixed(2)),
+            last = d.escapes[id];
+          if (!last || time < last.time)
+            d.escapes[id] = { time, path: result.finale.choices.slice() };
+        }
         const old = d.explored[id];
         d.explored[id] = {
           time: Math.min(old?.time || Infinity, Number(time.toFixed(2))),
@@ -186,6 +197,7 @@ const journey = (() => {
     free,
     data,
     trial,
+    showcase,
     suggested,
     saved,
     checkpoint,
@@ -202,7 +214,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   let request = 0,
     attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build !== "115" || confirmed) return;
+    if (e.data?.build !== "116" || confirmed) return;
     if (e.data.assetError)
       indicator.textContent =
         "Installation interrompue · Rouvre le jeu en ligne";
@@ -224,9 +236,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       if (token !== request || worker !== navigator.serviceWorker.controller)
         return;
       clearTimeout(retry);
-      confirmed = data.build === "115" && data.complete ? worker : null;
+      confirmed = data.build === "116" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "115" && data.complete
+        data.build === "116" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };
