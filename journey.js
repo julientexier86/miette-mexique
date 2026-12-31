@@ -150,15 +150,22 @@ const journey = (() => {
       else delete d.check[id];
     });
   }
-  function victory(time, result) {
+  function victory(time, result, assisted = false) {
     if (trial || id === 19) return;
     write((d) => {
       d.last = id + 1;
+      if (assisted) {
+        d.adventure ??= {};
+        d.adventure[id] = Math.min(
+          d.adventure[id] || Infinity,
+          Number(time.toFixed(2)),
+        );
+      }
       if (free) {
         if (d.roam) delete d.roam[id];
         d.wins[id] ??= 0;
         d.explored ??= {};
-        if (result.finale?.finishTime) {
+        if (!assisted && result.finale?.finishTime) {
           const f = result.finale.freestyle;
           if (f?.score) {
             d.freestyle ??= {};
@@ -177,7 +184,9 @@ const journey = (() => {
         }
         const old = d.explored[id];
         d.explored[id] = {
-          time: Math.min(old?.time || Infinity, Number(time.toFixed(2))),
+          time: assisted
+            ? old?.time
+            : Math.min(old?.time || Infinity, Number(time.toFixed(2))),
           secrets: (old?.secrets || 0) | result.secrets,
           cuts: (old?.cuts || 0) | result.cuts,
         };
@@ -186,12 +195,14 @@ const journey = (() => {
       if (garden) {
         delete d.gardenSave;
         d.wins[5] ??= 0;
-        d.gardenTime = Math.min(
-          d.gardenTime || Infinity,
-          Number(time.toFixed(2)),
-        );
+        if (!assisted)
+          d.gardenTime = Math.min(
+            d.gardenTime || Infinity,
+            Number(time.toFixed(2)),
+          );
         d.gardenSecrets = (d.gardenSecrets || 0) | result.secrets;
-        d.gardenCombo = Math.max(d.gardenCombo || 0, result.best);
+        if (!assisted)
+          d.gardenCombo = Math.max(d.gardenCombo || 0, result.best);
         return;
       }
       delete d.check[id];
@@ -224,7 +235,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   let request = 0,
     attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build !== "119" || confirmed) return;
+    if (e.data?.build !== "120" || confirmed) return;
     if (e.data.assetError)
       indicator.textContent =
         "Installation interrompue · Rouvre le jeu en ligne";
@@ -246,9 +257,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       if (token !== request || worker !== navigator.serviceWorker.controller)
         return;
       clearTimeout(retry);
-      confirmed = data.build === "119" && data.complete ? worker : null;
+      confirmed = data.build === "120" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "119" && data.complete
+        data.build === "120" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };

@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="119">
+    <meta name="miette-build" content="120">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -647,13 +647,348 @@
       @media(orientation:landscape) and (max-height:430px){
         #response{--size:47px;font-size:12px;padding-right:10px;gap:6px;top:calc(var(--top) + 118px);max-width:31vw}
       }
+    /* Adventure uses the chapter paintings at their original aspect ratio. */
+#modes {
+  display: inline-flex;
+  gap: 3px;
+  border-radius: 28px;
+  padding: 3px;
+  background: #041b2de8;
+  border: 1px solid #fff5;
+  box-shadow: 0 3px 14px #0002;
+}
+#modes button {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 7px 17px;
+  border: none;
+  background: none;
+  font-weight: 800;
+}
+#modes [aria-pressed="true"] {
+  background: var(--cream);
+  color: #082b37;
+}
+.adventure #intro {
+  --side: max(4.5vw, var(--edge));
+  padding: max(4.3vh, var(--top)) var(--side) max(5.5vh, var(--bottom));
+  background:
+    linear-gradient(0deg, #031727 0%, #041b2cda 12%, #04203400 40%),
+    radial-gradient(ellipse 52% 43% at 0% 0%, #02162eeb, #02162e00),
+    var(--art) center/cover no-repeat,
+    #073142;
+}
+.adventure #intro section {
+  display: grid;
+  height: 100%;
+  width: 100%;
+  max-height: none;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto auto auto auto;
+  align-items: end;
+  column-gap: 10px;
+  text-shadow: 0 2px 6px #001426;
+}
+.adventure #intro :is(#tips, #classic, #brand) {
+  display: none;
+}
+.adventure #modes {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  justify-self: end;
+}
+.adventure #intro h1 {
+  grid-column: 1;
+  grid-row: 1;
+  font:
+    700 clamp(32px, 7.8vmin, 82px)/0.91 Georgia,
+    serif;
+  letter-spacing: -0.05em;
+  margin: 0;
+  padding: 0 0 0.1em;
+  color: #fff9dd;
+}
+.adventure h1 em {
+  color: #ffd75d;
+  font-size: 1.16em;
+}
+.adventure #place {
+  grid-row: 3;
+  grid-column: 1;
+  letter-spacing: 0.14em;
+  font-size: clamp(11px, 1.8vmin, 16px);
+}
+.adventure #mission {
+  grid-row: 4;
+  grid-column: 1;
+  font-size: clamp(24px, 4.7vmin, 50px);
+  margin: 5px 0 3px;
+  letter-spacing: -0.025em;
+}
+.adventure #story {
+  grid-row: 5;
+  grid-column: 1;
+  margin: 0;
+  font-size: clamp(14px, 2.1vmin, 21px);
+  font-weight: 620;
+  color: #fffbef;
+}
+.adventure #intro .actions {
+  grid-row: 3/6;
+  grid-column: 2;
+  justify-self: end;
+  align-self: center;
+  gap: 10px;
+}
+.adventure #start {
+  min-height: clamp(53px, 8.5vmin, 78px);
+  border-radius: 100px;
+  background: linear-gradient(#fff39a, #ffbc30);
+  color: #102f35;
+  font-size: clamp(19px, 3.3vmin, 33px);
+  font-weight: 900;
+  padding-inline: clamp(19px, 3vw, 46px);
+  box-shadow:
+    inset 0 2px 0 #fff8cc,
+    0 4px #b95413,
+    0 5px 20px #0006;
+}
+.adventure #start:not(:disabled)::after {
+  margin-left: 0.55em;
+  content: "";
+  border-block: 0.33em solid transparent;
+  border-left: 0.52em solid currentColor;
+}
+.adventure #storage {
+  grid-row: 6;
+  grid-column: 1/-1;
+}
+.adventure
+  #game
+  :is(
+    #b,
+    #figure,
+    #timer,
+    #pace,
+    #slide,
+    #meter,
+    #toast,
+    #stuntHud,
+    #trail,
+    #mirror
+  ),
+.adventure #response[data-mood="alert"] {
+  display: none !important;
+}
+.adventure #response {
+  top: calc(var(--top) + 60px);
+}
+.adventure #status {
+  max-width: calc(100% - 112px);
+  width: auto;
+  order: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #061f32e8;
+  border: 1px solid #fff5;
+  border-radius: 26px;
+  margin-right: auto;
+  padding: 8px 16px;
+  min-height: 44px;
+}
+.adventure #split {
+  margin: 0;
+  white-space: nowrap;
+  font-size: clamp(14px, 2.7vmin, 20px);
+  color: #ffdc60;
+}
+.adventure #task {
+  font-size: clamp(13px, 2.25vmin, 18px);
+  line-height: 1.15;
+  margin: 0;
+}
+.adventure .celebrate #task {
+  color: #fff4ab;
+}
+.adventure .celebrate #status {
+  background: #005054ec;
+  box-shadow: 0 0 18px #ffe16baa;
+}
+.adventure #stick {
+  background: #07233e92;
+  box-shadow:
+    0 2px 8px #0003,
+    inset 0 0 14px #011937a8;
+}
+.adventure #stick:before {
+  content: "";
+  inset: -9%;
+  border-radius: 50%;
+  background: linear-gradient(#fff8b6, #ffb600 13%);
+  clip-path: polygon(50% 0, 60% 13%, 50% 10%, 40% 13%);
+  transform: rotate(var(--angle, 0rad));
+  pointer-events: none;
+}
+.adventure #pad #a {
+  width: clamp(97px, 18vmin, 139px);
+  font-size: 0;
+  background: linear-gradient(150deg, #fff69e 4%, #ffd437 55%, #ffaa18);
+  border: 3px solid #fff4bf;
+  box-shadow:
+    inset 0 -5px 0 #e5880f,
+    0 3px 0 #914417,
+    0 4px 12px #0005;
+  gap: 0;
+  line-height: 1.12;
+  padding-bottom: 5px;
+}
+.adventure #a:before {
+  content: "★";
+  font-size: clamp(31px, 6.6vmin, 48px);
+}
+.adventure #pad #a span {
+  font-size: clamp(14px, 2.55vmin, 20px);
+  font-weight: 900;
+}
+.adventure #a.held {
+  transform: scale(0.94);
+  filter: brightness(1.05);
+  outline: 4px solid #ffdc538f;
+  outline-offset: 3px;
+}
+@media (max-width: 740px) and (orientation: landscape) {
+  .adventure #intro {
+    --side: var(--edge);
+  }
+  .adventure #intro .actions {
+    gap: 5px;
+  }
+  .adventure #start {
+    font-size: 17px;
+    padding-inline: 14px;
+    min-height: 46px;
+  }
+  .adventure #story {
+    font-size: 12px;
+  }
+  .adventure #mission {
+    font-size: 21px;
+  }
+  .adventure #intro section {
+    column-gap: 4px;
+  }
+}
+@media (orientation: landscape) {
+  .adventure #intro.toits #modes {
+    grid-column: 1;
+    grid-row: 2;
+    justify-self: start;
+    margin-top: 8px;
+  }
+  .adventure #intro.toits {
+    background-position:
+      center,
+      center,
+      center 32%;
+  }
+}
+@media (orientation: portrait) {
+  .adventure #intro {
+    background:
+      linear-gradient(
+        0deg,
+        #041727 3%,
+        #041727ec 17%,
+        #04172700 46%,
+        #04172700 77%,
+        #041727ca 100%
+      ),
+      var(--art) var(--focus) center/cover no-repeat,
+      #041727;
+  }
+  .adventure #intro section {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr auto auto auto auto auto auto;
+    justify-items: center;
+    text-align: center;
+  }
+  .adventure #intro h1 {
+    font-size: clamp(39px, 10.5vw, 67px);
+  }
+  .adventure #intro .actions {
+    grid-column: 1;
+    grid-row: 7;
+    justify-self: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 18px 0 6px;
+  }
+  .adventure #intro #modes {
+    grid-row: 6;
+    grid-column: 1;
+    justify-self: center;
+    margin-top: 12px;
+  }
+  .adventure #intro #storage {
+    grid-row: 8;
+  }
+  .adventure #intro #story {
+    max-width: 29ch;
+  }
+  .adventure #intro #mission {
+    font-size: clamp(25px, 6vw, 36px);
+    margin-block: 8px;
+  }
+  .adventure #start {
+    padding-inline: 19px;
+  }
+  .adventure #status {
+    padding: 7px 10px;
+    gap: 6px;
+    max-width: calc(100% - 98px);
+  }
+  .adventure #response {
+    top: calc(var(--top) + 70px);
+  }
+  .adventure #task {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .adventure #a:not(.held) {
+    animation: invite 2.2s ease-out infinite;
+  }
+  @keyframes invite {
+    0%,
+    45%,
+    100% {
+      outline: 2px solid #ffe08000;
+      outline-offset: 1px;
+    }
+    10% {
+      outline: 3px solid #ffe97ccf;
+    }
+    42% {
+      outline: 4px solid #ffe08000;
+      outline-offset: 12px;
+    }
+  }
+}
+
     </style>
   </head>
   <body>
     <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
     <main id="intro">
       <section>
-        <small>Mexique 2027 · Renaissance 3D · V119</small>
+        <div id="modes" role="group" aria-label="Commandes" hidden>
+          <button value="aventure" aria-label="Aventure, un bouton">Aventure</button>
+          <button value="defi" aria-label="Défi, commandes complètes">Défi</button>
+        </div>
+        <small id="brand">Mexique 2027 · Renaissance 3D · V120</small>
         <h1>La poursuite<br />de <em>Miette</em></h1>
         <small id="place"></small>
         <strong id="mission">Chargement du voyage…</strong>
@@ -735,7 +1070,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=119"></script>
-    <script src="./renaissance.js?v=119" onerror="fault()"></script>
+    <script src="./journey.js?v=120"></script>
+    <script src="./renaissance.js?v=120" onerror="fault()"></script>
   </body>
 </html>

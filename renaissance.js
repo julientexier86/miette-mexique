@@ -2125,7 +2125,7 @@ function createThrill(g) {
     }
   }
   // The warning fixes the strike trajectory. Never track a target after the tell.
-  function hunt(dt, pace, distance, fail, allies) {
+  function hunt(dt, pace, distance, fail, allies, adventure = false) {
     const e = g.peril;
     let h = g.chaser;
     if (!h) {
@@ -2153,6 +2153,21 @@ function createThrill(g) {
     const d = distance(h, g),
       safe = g.shield > 0 || g.jump > 1.73 || g.climb > 1.6;
     const zone = g.near && distance(g.near, g) < g.radius + 1;
+    // Let a successful sidestep end a close pursuit. Otherwise an animal
+    // faster than the child can hit again before the dodge recharges.
+    if (adventure && h.mode === "track" && !h.passed && safe && d < 2.7) {
+      h.passed = 0.94;
+      h.angle = g.heading + h.side * 1.17;
+      win("Esquive !", true);
+    }
+    if (h.passed) {
+      h.x += sin(h.angle) * pace * 1.6 * dt;
+      h.z += cos(h.angle) * pace * 1.6 * dt;
+      h.y = g.dive ? g.y : g.level(h.x, h.z, g.time);
+      h.passed -= dt;
+      if (h.passed <= 0) g.chaser = null;
+      return;
+    }
     if (h.mode === "track") {
       const speed =
         pace *
@@ -3835,7 +3850,7 @@ function createEscape(g, thrill, perils, allies) {
         0.048 * clamp(s / finish));
     const last = r.front;
     r.front = max(
-      r.front + dt * rate,
+      r.front + dt * rate * (u.adventure ? 0.79 : 1),
       r.record - 17 + 10 * clamp((r.record - finish + 55) / 55),
     );
     if (floor(r.front / 2) > floor(last / 2)) {
@@ -5079,7 +5094,7 @@ function createExpedition(n, save, showcase = false) {
       );
     g.vx += (x * speed - g.vx) * f;
     g.vz += (z * speed - g.vz) * f;
-    if (surf && g.ride > 0) {
+    if (surf && g.ride > 0 && !u.steady) {
       // Shoreward transport continues under a neutral stick. Countersteer to stall.
       g.vz += f * 4.25;
       if (n === 7 && u.A && !g.jump) {
@@ -5097,6 +5112,10 @@ function createExpedition(n, save, showcase = false) {
       g.x = g.holding.x;
       g.z = g.holding.z;
       g.vx = g.vz = 0;
+    }
+    if (u.steady) {
+      g.vx *= exp(-dt * 18);
+      g.vz *= exp(-dt * 18);
     }
     const nx = g.x + g.vx * dt,
       nz = g.z + g.vz * dt;
@@ -5189,11 +5208,365 @@ function createExpedition(n, save, showcase = false) {
         return;
       }
     }
-    if (g.status === "play") thrill.hunt(dt, pace, dist, miss, allies);
+    if (g.status === "play") thrill.hunt(dt, pace, dist, miss, allies, u.adventure);
   }
   return { state: g, snapshot, step };
 }
 if (typeof module !== "undefined") module.exports = createExpedition;
+
+;
+// The guide only produces controller inputs. Checkpoints, collisions, stunts,
+// rescues and objective completion stay in the original sport simulations.
+function createAdventure() {
+  const { min, max, abs, hypot, sin, cos, round, sign } = Math;
+  const distance = (g, p) => hypot(p.x - g.x, p.z - g.z);
+  const links = {};
+  for (const path of [
+    "nid coeur nef pluie lotus aube",
+    "nid miel voile source fuchsia ambre",
+    "nid ciel iris brise onde lune opal",
+    "nid seuil sole rose fuite porte",
+    ...[-1, 1].flatMap((k) => {
+      const end = k < 0 ? "ambre" : "opal";
+      return [
+        "aube pont" + k + " pic" + k + " arc" + k + " swing" + k + " " + end,
+        "pluie pollen" + k + " aile" + k + " col" + k + " " + end,
+        "refuge" + k + " perle" + k + " nid",
+      ];
+    }),
+  ]) {
+    const steps = path.split(" ");
+    for (let i = 1; i < steps.length; i++) {
+      const a = steps[i - 1],
+        b = steps[i];
+      (links[a] ??= []).push(b);
+      (links[b] ??= []).push(a);
+    }
+  }
+  // The return jump down to the heart is too high in reverse.
+  for (const k of [-1, 1]) links["aile" + k].push("coeur");
+  let source = "",
+    island,
+    islandKey,
+    detour,
+    destination,
+    selected,
+    lane;
+  let previous = {},
+    lastPulse = -1,
+    lastGame,
+    lastFall;
+  function gardenGoal(g) {
+    const foot = g.ground || g.lastPad;
+    if (foot) source = foot.name;
+    const start = source || g.anchor;
+    const key = start + "-" + g.suns;
+    if (key === islandKey) return island;
+    islandKey = key;
+    const seen = new Set([start]),
+      queue = [[start]];
+    while (queue.length) {
+      const path = queue.shift(),
+        name = path[path.length - 1],
+        tile = g.byName[name];
+      if (
+        (tile.kind === "sun" && !(tile.bit & g.suns)) ||
+        (tile.kind === "gate" && g.suns === 7)
+      ) {
+        island = g.byName[path[1] || name];
+        return island;
+      }
+      for (const b of links[name] || [])
+        if (!seen.has(b)) {
+          queue.push([...path, b]);
+          seen.add(b);
+        }
+    }
+    return (island = g.byName.nid);
+  }
+  function nearest(g) {
+    let target,
+      best = Infinity;
+    for (const q of g.targets)
+      if (!(g.done & q.bit)) {
+        const d = distance(g, q);
+        if (d < best) {
+          best = d;
+          target = q;
+        }
+      }
+    return target;
+  }
+  function branch(g) {
+    const r = g.finale,
+      s = -g.z;
+    const ahead = s + max(2.9, min(4.5, g.velocity * 0.3)),
+      i = r.fork(ahead);
+    const side = selected === i ? lane : r.cut(i);
+    const track = r.ribbon(ahead, side);
+    const arc =
+      track.short || r.water
+        ? 0
+        : side * max(0, 1.95 - abs(ahead - r.gates[i].s) * 0.085);
+    return {
+      x: track.x + arc,
+      z: -ahead,
+      i,
+      side,
+      short: track.short,
+      gate: r.gates[i],
+    };
+  }
+  // Waypoints bend the line of stars around trees, entrances and roof corners.
+  function guide(g) {
+    if (g.byName) return gardenGoal(g);
+    if (g.finale) return branch(g);
+    if (g.duo && g.holding.hero !== g.hero) return g.duo;
+    const t = nearest(g) || g.exit;
+    if (g.rooftops || g.docks) {
+      if (abs(t.x - g.x) > 1.45 && abs(t.z - g.z) > 1.45)
+        return { x: t.x, z: round(g.z / g.size) * g.size };
+      return t;
+    }
+    const d = distance(g, t);
+    if (t !== destination || d < 5 || (detour && distance(g, detour) < 2.2))
+      detour = null;
+    destination = t;
+    if (d < 5 || detour) return detour || t;
+    const x = (t.x - g.x) / d,
+      z = (t.z - g.z) / d;
+    let limit = d;
+    for (const p of [...g.obstacles, ...g.doors]) {
+      const dx = p.x - g.x,
+        dz = p.z - g.z,
+        r = p.r || 3.4;
+      const along = dx * x + dz * z,
+        across = dx * z - dz * x;
+      if (along > 0 && along < limit && abs(across) < r + 1.6) {
+        const pad = (across > 0 ? -1 : 1) * (r + 3.4);
+        detour = { x: p.x + z * pad, z: p.z - x * pad };
+        limit = along;
+      }
+    }
+    return detour || t;
+  }
+  function adapt(g, raw, dt = 1 / 90) {
+    if (g !== lastGame || lastFall !== g.falls) {
+      lastGame = g;
+      lastFall = g.falls;
+      selected = detour = destination = islandKey = null;
+      previous = {};
+      lastPulse = -1;
+      source = g.anchor;
+    }
+    const held = !!(raw.a || raw.A),
+      yaw = raw.yaw || 0,
+      c = cos(yaw),
+      s = sin(yaw);
+    const u = {
+      x: raw.x || 0,
+      y: raw.y || 0,
+      yaw,
+      a: false,
+      b: false,
+      brake: false,
+      trick: false,
+      adventure: true,
+    };
+    const force = min(1, hypot(u.x, u.y)),
+      dx = u.x * c - u.y * s,
+      dz = -u.x * s - u.y * c;
+    function steer(x, z, power = force) {
+      const l = max(0.01, hypot(x, z));
+      u.x = (power * (x * c - z * s)) / l;
+      u.y = (power * (-x * s - z * c)) / l;
+    }
+    const pulse = (gap = 0.32) => {
+      if (g.time - lastPulse < gap) return false;
+      lastPulse = g.time;
+      return true;
+    };
+    const n = g.n,
+      r = g.finale;
+    if (r) {
+      const i = r.fork(-g.z + max(2.9, min(4.5, g.velocity * 0.3)));
+      if (selected !== i || !r.playing) {
+        selected = i;
+        lane = r.cut(i);
+      }
+      if (-g.z - i * r.L < 5 && abs(dx) > 0.48) lane = sign(dx);
+      const q = branch(g),
+        left = q.gate.s + g.z;
+      // Assistance follows the chosen fork only while pushing forward.
+      if (held && -dz > 0.25 && abs(dx) < -dz * 1.35) {
+        steer(
+          q.x - g.x - g.vx * 0.052,
+          q.z - g.z - g.vz * 0.052,
+          max(0.88, force),
+        );
+      }
+      if (held && r.playing && !r.ready) {
+        u.brake = g.chaser?.mode === "fire" && !g.cool;
+        if (n === 3) {
+          u.b = q.short && left < 14 && left > 6;
+          u.a = !q.short && left < 5.3 && left > 0 && !g.jump;
+        } else if (n === 6) {
+          u.b = !g.jump && left > 14 && left < 41;
+          u.a = q.short && left < 9.8 && left > 0 && !g.jump;
+        } else if (n === 9) {
+          u.a = g.rowing
+            ? r.run - r.lastStroke > 0.38
+            : !q.short && left < 7.7 && left > 0 && !g.jump;
+          u.b = !g.rowing && q.short && left < 14 && left > -7;
+        } else if (n === 12) {
+          if (r.run - r.lastStroke > 0.56)
+            u[r.lastHand === -1 ? "b" : "a"] = true;
+        } else if (n === 15) {
+          const diff = q.gate.height - g.depth - g.vy * 0.12;
+          u.a = diff > 0.32;
+          u.b = diff < -0.32;
+        } else if (n === 18) {
+          u.b = !q.gate.lit && left < 17 && left > 0;
+          u.a = left < -5 && left > -13 && !g.coolStroke;
+        }
+        const f = r.freestyle;
+        u.trick =
+          !previous.trick &&
+          (!!f.offer ||
+            !!(f.trick && f.trick.link === null && f.trick.u >= 0.56));
+      }
+    } else if (g.byName) {
+      const from = g.ground,
+        goal = gardenGoal(g),
+        d = distance(g, goal);
+      const outward = from && dx * (g.x - from.x) + dz * (g.z - from.z) > 0;
+      u.a =
+        raw.A ||
+        !!(
+          held &&
+          force > 0.2 &&
+          outward &&
+          distance(g, from) > from.r - 0.98 &&
+          from !== goal
+        );
+      if (held && force > 0.1 && !from && d < 4.2) {
+        const vx = goal.x - g.x,
+          vz = goal.z - g.z;
+        if (dx * vx + dz * vz > 0) {
+          const ax = vx - g.vx * 0.14,
+            az = vz - g.vz * 0.14;
+          steer(ax, az, min(force, hypot(ax, az) / 1.35));
+        }
+      }
+      u.b = held && !from && d > 2.7;
+      u.brake =
+        held &&
+        g.ready &&
+        d > 3.7 &&
+        g.brambles.some(
+          (h) => hypot(g.x - h.x, g.y - h.y + 0.7, g.z - h.z) < 2.05,
+        );
+    } else if (held && !g.fly) {
+      const t = nearest(g),
+        d = t ? distance(g, t) : Infinity,
+        close = d < g.radius;
+      const jumps = [1, 3, 4, 6, 9].includes(n);
+      const chaser =
+        g.chaser?.mode === "fire" ||
+        (g.chaser?.mode === "track" &&
+          !g.chaser.passed &&
+          distance(g, g.chaser) < 2.65 &&
+          !g.shield);
+      const rock = g.peril.rocks.some(
+        (p) => p.time < 0 && p.time > -0.37 && distance(g, p) < g.pace * 0.55,
+      );
+      const wave = g.peril.wave;
+      if (g.atPad) {
+        if (n === 1) u.b = true;
+        else u.brake = !g.pressed;
+      } else if (
+        !g.cool &&
+        !g.pressed &&
+        (chaser ||
+          rock ||
+          (!g.dive &&
+            !g.gaps &&
+            d > 9 &&
+            g.hazards.some((p) => distance(g, p) < 4.4)))
+      ) {
+        u.brake = true;
+      }
+      if (jumps && !g.jump) {
+        const key = abs(dx) > abs(dz) ? "x" : "z",
+          dir = sign(key === "x" ? dx : dz);
+        const edge = (g[key] - round(g[key] / g.size) * g.size) * dir;
+        u.a = !!(
+          raw.A ||
+          rock ||
+          (g.gaps && force > 0.25 && edge > 2.7 && edge < 5.35) ||
+          ((n === 1 || n === 3) && d < 4.4)
+        );
+      }
+      if (g.dive) {
+        const target = d < 11 ? t.y : 6;
+        u.a = g.y < target - 0.31;
+        u.b = g.y > target + 0.31;
+        if (n === 13 && close && g.sonar < 0.2) u.brake = !g.pressed;
+      }
+      if (n === 3) u.b = true;
+      if (n === 4) {
+        u.b = !!(close || abs(g.turn) > 0.35);
+        if (close && (force > 0.08 || g.velocity > 3))
+          steer(cos(g.heading), -sin(g.heading), 1);
+      }
+      if (n === 7 || n === 8) {
+        if (g.ride <= 0) u.a = pulse(0.25);
+        else if (n === 7) u.b = true;
+        else u.a = close && !g.jump && g.form !== t.i;
+      }
+      if (n === 10) u.a = pulse(0.42);
+      if (n === 17 && !close) u.a = pulse(0.92);
+      if (close) {
+        if (n === 6 || n === 9) u.b = true;
+        // A stroke can move us out of range before the interaction resolves.
+        // Re-arm the contextual tap while the child keeps the button down.
+        if (n === 11 || n === 14)
+          u[
+            (t.i + (n === 14 ? Math.floor((g.time + dt) / 3) : 0)) % 2
+              ? "b"
+              : "a"
+          ] = pulse(0.15);
+        if (n === 12) {
+          if (!g.holding) u.b = !previous.b;
+          else if (g.holding.hero === g.hero) u.a = true;
+        }
+        if (n === 15) u[g.hero === t.i % 2 ? "b" : "a"] = pulse(0.12);
+        if (n === 16) {
+          if (g.jump > 0.8) u.b = true;
+          else if (!g.jump && g.wave > 0.43) u.a = true;
+        }
+        if (n === 17) u.b = g.velocity < 1.4;
+        if (n === 18) {
+          if (g.locked !== t.i) u.a = true;
+          else if (g.phaseTime > 0.69) u.b = true;
+        }
+        // Steady the player during long actions. Releasing immediately restores control.
+        if ([2, 6, 7, 8, 9, 13, 16, 17, 18].includes(n)) {
+          u.x = u.y = 0;
+          u.steady = true;
+        }
+      }
+      if (wave && !wave.cleared && wave.reach > 0 && wave.reach < 0.46)
+        u.a = true;
+    }
+    u.A = !!(u.a && !previous.a);
+    u.B = !!(u.b && !previous.b);
+    previous = { a: u.a, b: u.b, trick: u.trick };
+    return u;
+  }
+  return { adapt, guide };
+}
+if (typeof module !== "undefined") module.exports = createAdventure;
 
 ;
 const T=THREE,{PI,sin,cos,pow,max,min,abs,sqrt}=Math,tau=PI*2
@@ -18444,6 +18817,7 @@ function makeSensations() {
       pen.stroke();
       pen.restore();
     }
+    if (adventure) starTrail(pen, w, y, calm.matches);
     driveSound(a);
   }
   function hints() {
@@ -18575,6 +18949,314 @@ function makeSensations() {
 const sensations = garden || free ? makeSensations() : null;
 
 ;
+let adventure = false;
+const helper = createAdventure();
+const goals = [
+  "",
+  "Attrape les 6 foulards",
+  "Trouve les 6 perles",
+  "Attrape les 6 soleils",
+  "Dérape dans 6 virages",
+  "Trouve les 3 soleils",
+  "Grimpe sur les 6 reliefs",
+  "Traverse 6 tubes",
+  "Réussis 6 figures",
+  "Hisse les 6 voiles",
+  "Franchis les 6 portes",
+  "Rejoins les 6 bouées",
+  "Active les 6 sceaux",
+  "Éclaire les 6 fanaux",
+  "Attrape les 6 fanions",
+  "Ouvre les 6 vitrines",
+  "Allume les 6 balises",
+  "Attrape les 6 éclats",
+  "Règle les 6 lentilles",
+];
+const verbs = [
+  "",
+  "Sauter",
+  "Nager",
+  "Bondir",
+  "Déraper",
+  "Bondir",
+  "Grimper",
+  "Glisser",
+  "Figure",
+  "Hisser",
+  "Pagayer",
+  "Pagayer",
+  "En duo",
+  "Plonger",
+  "Attraper",
+  "Ouvrir",
+  "Bondir",
+  "Saisir",
+  "Éclairer",
+];
+const sportActions = [
+  "Courir",
+  "Foncer",
+  "Surfer",
+  "Pagayer",
+  "Plonger",
+  "Pagayer",
+];
+const touchGuide = matchMedia("(pointer:coarse)").matches;
+const howTo = () =>
+  touchGuide
+    ? "Suis les étoiles et garde le bouton jaune enfoncé."
+    : "Suis les étoiles avec les flèches et maintiens Espace.";
+function installAdventure() {
+  if (!free && !garden) return;
+  const selector = el("#modes"),
+    intro = el("#intro"),
+    place = el("#place");
+  const original = place.textContent,
+    story = el("#story").textContent;
+  const classic = el("#oldGarden"),
+    key = "miette.playstyle";
+  const art = ["", "coba-", "tulum-", "bacalar-", "puerto-", "holbox-"][group];
+  intro.style.setProperty("--art", "url(" + art + "cover.webp)");
+  intro.style.setProperty("--focus", group ? "72%" : "35%");
+  intro.classList.toggle("toits", group === 0);
+  selector.hidden = false;
+  function choose(mode, save) {
+    adventure = mode !== "defi";
+    document.body.classList.toggle("adventure", adventure);
+    selector
+      .querySelectorAll("button")
+      .forEach((b) =>
+        b.setAttribute(
+          "aria-pressed",
+          String(adventure === (b.value === "aventure")),
+        ),
+      );
+    if (adventure) {
+      place.textContent =
+        (journey.trial ? "Essai · " : "") +
+        (g.finale
+          ? "Finale · " + g.finale.sport
+          : pad(id) + " / 18   ·   " + places[group]);
+      el("#story").textContent = howTo();
+      dialog.append(classic);
+    } else {
+      place.textContent = original;
+      el("#story").textContent = story;
+      el("#classic").before(classic);
+    }
+    if (save)
+      try {
+        localStorage.setItem(key, mode);
+      } catch {}
+  }
+  selector
+    .querySelectorAll("button")
+    .forEach((b) => (b.onclick = () => choose(b.value, true)));
+  let saved;
+  try {
+    saved = localStorage.getItem(key);
+  } catch {}
+  choose(saved, false);
+}
+let currentRun,
+  pulseTime = -10,
+  countBefore,
+  fallsBefore,
+  regroup = -10,
+  aimAt,
+  lastStage;
+function adventureHints() {
+  const r = g.finale,
+    held = input().a;
+  const amount = garden ? g.suns : g.done;
+  let count = 0;
+  for (let m = amount; m; m >>= 1) count += m & 1;
+  const total = garden ? 3 : 6;
+  if (currentRun !== g) {
+    currentRun = g;
+    countBefore = count;
+    fallsBefore = g.falls;
+    lastStage = 0;
+    pulseTime = regroup = -10;
+  }
+  const stage = r?.freestyle?.score || 0;
+  if (count > countBefore || stage > lastStage) pulseTime = g.time;
+  if (g.falls > fallsBefore) {
+    regroup = g.time;
+    pulseTime = -10;
+  }
+  lastStage = stage;
+  countBefore = count;
+  fallsBefore = g.falls;
+  aimAt = helper.guide(g);
+  const x = aimAt.x - g.x,
+    z = aimAt.z - g.z;
+  const angle = r ? offset : Math.atan2(x, -z) + offset;
+  stick.style.setProperty("--angle", angle + "rad");
+  const a = el("#a"),
+    verb = r
+      ? sportActions[group]
+      : g.fly
+        ? "Voler"
+        : g.atPad
+          ? "Décoller"
+          : garden && !g.ground
+            ? "Planer"
+            : verbs[id];
+  const set = (selector, text) => {
+    const box = el(selector);
+    if (box.textContent !== text) box.textContent = text;
+  };
+  set("#a span", verb);
+  a.setAttribute("aria-label", verb + " · Garde ce bouton appuyé");
+  a.classList.toggle("held", held);
+  const goal = r
+    ? "Échappe-toi !"
+    : count === total
+      ? "Rejoins la sortie !"
+      : goals[id];
+  const action = touchGuide ? "Garde le jaune appuyé" : "Maintiens Espace";
+  const task =
+    g.time - regroup < 1.6
+      ? "Encore un essai !"
+      : g.time - pulseTime < 1.2
+        ? r
+          ? "Super figure !"
+          : count === total
+            ? "Bravo !"
+            : count === 1
+              ? "Bien joué !"
+              : "Et de " + count + " !"
+        : !r && g.time > 2 && g.velocity < 0.1 && g.peak === 0
+          ? touchGuide
+            ? "Pousse le rond de gauche"
+            : "Utilise les flèches"
+          : g.fly
+            ? "Vise le milieu !"
+            : !held && g.time > 1 && g.velocity > 0.2
+              ? action
+              : r
+                ? !r.playing
+                  ? "Pousse vers le haut !"
+                  : goal
+                : g.duo
+                  ? "Rejoins ton équipier !"
+                  : goal;
+  set("#task", task);
+  set(
+    "#sector",
+    r
+      ? "⚑ " + Math.round(min(1, max(0, -g.z / r.finish)) * 100) + " %"
+      : "★ " + count + " / " + total,
+  );
+  el("#game").classList.toggle("celebrate", g.time - pulseTime < 1.2);
+}
+// Project a short trail into the existing effects canvas. No additional WebGL pass.
+function starTrail(pen, w, h, quiet) {
+  if (!aimAt || g.fly || g.finale?.victory) return;
+  const r = g.finale;
+  const unit = min(1.35, max(0.84, min(h, w) / 410));
+  const draw = (x, y, radius, bright = false) => {
+    pen.save();
+    pen.translate(x, y);
+    pen.shadowColor = "#ffae04";
+    pen.shadowBlur = bright ? 13 : 4;
+    pen.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * PI) / 5,
+        d = radius * (i % 2 ? 0.51 : 1);
+      pen.lineTo(sin(a) * d, -cos(a) * d);
+    }
+    pen.closePath();
+    pen.lineJoin = "round";
+    pen.lineWidth = max(2, radius * 0.32);
+    pen.strokeStyle = "#703506cc";
+    pen.stroke();
+    pen.lineWidth = max(1, radius * 0.17);
+    pen.strokeStyle = "#fff7ca";
+    pen.stroke();
+    const glint = pen.createLinearGradient(0, -radius, 0, radius);
+    glint.addColorStop(0, "#fffcae");
+    glint.addColorStop(0.52, "#ffdd22");
+    glint.addColorStop(1, "#ff9900");
+    pen.fillStyle = glint;
+    pen.fill();
+    pen.restore();
+  };
+  const time = quiet ? 0 : g.time;
+  const dx = aimAt.x - g.x,
+    dz = aimAt.z - g.z,
+    length = Math.hypot(dx, dz);
+  let visible = false;
+  if (!r && length > 1.8) {
+    const base = garden ? g.y : g.dive ? g.y : g.level(g.x, g.z, g.time);
+    const top = garden
+      ? aimAt.y
+      : g.dive
+        ? (aimAt.y ?? g.y)
+        : g.level(aimAt.x, aimAt.z, g.time);
+    const far = min(20, length);
+    for (let i = 0; i <= 4; i++) {
+      const d = i === 4 ? far : 3 + ((time * 1.35 + i * 3.1) % 12.4);
+      if (i !== 4 && d > far - 1.6) continue;
+      const t = d / length,
+        y =
+          mix(base, top, t) +
+          (i === 4 ? 2.45 + 0.16 * sin(time * 3) : 0.78 + 0.22 * sin(t * PI));
+      const p = V(g.x + dx * t, y, g.z + dz * t).project(camera);
+      if (p.z > 1 || p.z < 0 || abs(p.x) > 0.96 || abs(p.y) > 0.9) continue;
+      const px = (p.x + 1) * w * 0.5,
+        py = (1 - p.y) * h * 0.5;
+      if (i < 4 && abs(px - w * 0.5) < w * 0.045 && py > h * 0.46) continue;
+      if (i === 4) visible = true;
+      draw(px, py, unit * (i === 4 ? 16 : 5.5), i === 4);
+    }
+  } else if (r) {
+    const at = -g.z + 16;
+    const point = r.ribbon(at, aimAt.side);
+    const p = V(point.x, g.y + 1.6, -at).project(camera);
+    if (p.z < 1 && p.z > 0 && abs(p.x) < 0.96 && abs(p.y) < 0.9)
+      draw((1 + p.x) * w * 0.5, (1 - p.y) * h * 0.5, 13 * unit, true);
+  }
+  if (!r && !visible && length > 2.2) {
+    // When the next star is out of shot, keep its bearing visible above the thumbs.
+    const a = Math.atan2(dx, -dz) + offset;
+    const px = w * (0.5 + 0.34 * sin(a)),
+      py = h * (0.52 - 0.26 * cos(a));
+    pen.save();
+    pen.translate(px, py);
+    pen.rotate(a);
+    pen.fillStyle = "#ffcc25";
+    pen.strokeStyle = "#58300d";
+    pen.lineWidth = 2;
+    pen.beginPath();
+    pen.moveTo(-9 * unit, -16 * unit);
+    pen.lineTo(0, -26 * unit);
+    pen.lineTo(9 * unit, -16 * unit);
+    pen.closePath();
+    pen.stroke();
+    pen.fill();
+    pen.restore();
+    draw(px, py, 13 * unit, true);
+  }
+  const t = (g.time - pulseTime) / 0.88;
+  if (!quiet && t >= 0 && t < 1) {
+    pen.save();
+    pen.globalAlpha = 1 - t * t;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * PI) / 6 + 0.3 * t,
+        rad = (0.07 + 0.24 * t) * (1 + (i % 3) * 0.15) * min(w, h);
+      draw(
+        w * 0.5 + sin(a) * rad,
+        h * 0.56 - cos(a) * rad - h * 0.12 * t,
+        unit * (1 - t) * 10,
+      );
+    }
+    pen.restore();
+  }
+}
+
+;
 const el = (q) => document.querySelector(q),
   dialog = el("dialog");
 const pad = (n) => String(n).padStart(2, "0"),
@@ -18674,6 +19356,7 @@ if (g.team)
     : free && g.finale
       ? " Une figure réussie donne un secours ♥."
       : " Deux objectifs donnent un secours ♥.";
+installAdventure();
 function openMap() {
   if (state === "play") pauseGame();
   const nav = el("nav");
@@ -18714,7 +19397,9 @@ function openMap() {
         (journey.data.roam?.[n]
           ? "Reprise"
           : journey.data.explored?.[n]
-            ? "✓ " + journey.data.explored[n].time + " s"
+            ? !adventure && journey.data.explored[n].time
+              ? "✓ " + journey.data.explored[n].time + " s"
+              : "✓ Bravo !"
             : n !== 5 && journey.data.wins[n] != null
               ? "✓ Validé"
               : n === 5 && journey.data.gardenTime
@@ -18740,8 +19425,8 @@ function openMap() {
       const quick = document.createElement("a");
       quick.href = "?n=" + (i * 3 + 3) + "&finale=1";
       quick.className = "quickFinale";
-      const record = journey.data.sportFinals?.[i * 3 + 3]?.time;
-      const style = journey.data.freestyle?.[i * 3 + 3];
+      const record = !adventure && journey.data.sportFinals?.[i * 3 + 3]?.time;
+      const style = !adventure && journey.data.freestyle?.[i * 3 + 3];
       quick.innerHTML =
         "<b>✦</b> " +
         ["Parkour", "VTT", "Surf", "Canoë", "Plongée", "Kayak"][i] +
@@ -18825,7 +19510,11 @@ function pauseGame() {
   panel(
     "Pause · " + places[group],
     title,
-    home || g.finale ? g.story : g.story + " " + el("#tips").textContent,
+    adventure
+      ? howTo()
+      : home || g.finale
+        ? g.story
+        : g.story + " " + el("#tips").textContent,
     "Reprendre",
     enter,
   );
@@ -18833,38 +19522,49 @@ function pauseGame() {
 function end() {
   state = g.status;
   if (state === "won") {
-    journey.victory(g.time, g);
+    journey.victory(g.time, g, adventure || resumePoint?.adventure);
     resumePoint = null;
     panel(
       journey.trial
         ? "Essai libre réussi"
         : "Étape terminée · " + places[group],
       g.finale ? g.finale.name : title,
-      free
-        ? expeditionResult()
-        : garden
-          ? gardenResult()
-          : g.time.toFixed(1) +
-            " s · " +
-            g.i +
-            " / " +
-            g.tasks.length +
-            " objectifs · " +
-            g.cuts +
-            "/3 raccourcis · " +
-            g.evades +
-            " esquives · " +
-            g.nearMiss +
-            " frôlements · " +
-            g.drifts +
-            " relances · " +
-            g.perfect +
-            " réceptions parfaites · Pointe à " +
-            Math.round(g.peak * 3.6) +
-            " km/h" +
+      adventure
+        ? (garden
+            ? "★ 3 soleils trouvés !"
+            : g.finale
+              ? "★ Bravo, tu t’es échappé !"
+              : "★ 6 sur 6 !") +
             (journey.trial
-              ? " · Sans sauvegarde"
-              : " · " + (journey.ok() ? "Progression enregistrée" : "")),
+              ? " Essai libre terminé."
+              : journey.ok()
+                ? " Progression enregistrée."
+                : "")
+        : free
+          ? expeditionResult()
+          : garden
+            ? gardenResult()
+            : g.time.toFixed(1) +
+              " s · " +
+              g.i +
+              " / " +
+              g.tasks.length +
+              " objectifs · " +
+              g.cuts +
+              "/3 raccourcis · " +
+              g.evades +
+              " esquives · " +
+              g.nearMiss +
+              " frôlements · " +
+              g.drifts +
+              " relances · " +
+              g.perfect +
+              " réceptions parfaites · Pointe à " +
+              Math.round(g.peak * 3.6) +
+              " km/h" +
+              (journey.trial
+                ? " · Sans sauvegarde"
+                : " · " + (journey.ok() ? "Progression enregistrée" : "")),
       journey.trial
         ? "Retour à la campagne"
         : id === 18
@@ -19029,6 +19729,7 @@ function input() {
   };
 }
 function hints() {
+  if (adventure) return adventureHints();
   if (free) {
     expeditionHints();
     return sensations.hints();
@@ -19293,7 +19994,7 @@ function tick(delta) {
       // the race clock advance together at the cinematic rate.
       const slow = wasRunning?.freestyle?.slow || 0;
       const simDt = dt * (1 - 0.63 * slow);
-      simulation.step(simDt, controls);
+      simulation.step(simDt, adventure ? helper.adapt(g, controls) : controls);
       if (g.finale && !wasRunning) {
         centerCamera();
         controls.yaw = 0;
@@ -19311,6 +20012,7 @@ function tick(delta) {
       if (g.i !== idx) {
         const point = simulation.snapshot();
         if (point && point.i !== resumePoint?.i) {
+          if (adventure || resumePoint?.adventure) point.adventure = true;
           resumePoint = point;
           journey.checkpoint(point);
         }
@@ -19343,7 +20045,7 @@ function loop(ms) {
       ) *
         Math.round(quality * 10)) /
       10;
-    if (state === "play" && !home) view.drawTrail();
+    if (state === "play" && !home && !adventure) view.drawTrail();
     view.frame(
       elapsed,
       Math.round(innerWidth * scale),
