@@ -2125,7 +2125,7 @@ function createThrill(g) {
     }
   }
   // The warning fixes the strike trajectory. Never track a target after the tell.
-  function hunt(dt, pace, distance, fail) {
+  function hunt(dt, pace, distance, fail, allies) {
     const e = g.peril;
     let h = g.chaser;
     if (!h) {
@@ -2212,7 +2212,8 @@ function createThrill(g) {
         g.chaser = null;
         return;
       }
-      if (d < 1.78 && !safe) return fail(e.name + " !");
+      if (d < 1.78 && !safe)
+        return allies.rescue("hunter", h) || fail(e.name + " !");
       if (h.t > 6.8 || d > g.size * 3) g.chaser = null;
     } else if (h.mode === "aim") {
       h.time -= dt;
@@ -2232,7 +2233,8 @@ function createThrill(g) {
       h.x = p.x;
       h.z = p.z;
       h.closest = min(h.closest, distance(h, g));
-      if (!safe && distance(h, g) < e.radius) return fail(e.name + " !");
+      if (!safe && distance(h, g) < e.radius)
+        return allies.rescue("hunter", h) || fail(e.name + " !");
       if (h.travel >= h.length) {
         if (h.closest < 6) win("Esquive !", true);
         g.chaser = null;
@@ -2243,6 +2245,277 @@ function createThrill(g) {
   return { reset, pedal, skim, hunt, hit, win, event };
 }
 if (typeof module !== "undefined") module.exports = createThrill;
+
+;
+// The team reacts to resolved game events. No wall clock, input injection or steering.
+function createTeam(g, entry, thrill, mark) {
+  const sky = g.n === 5;
+  const { min, max, hypot } = Math;
+  // At the fort and market the player explicitly chooses the leader.
+  const partner = () =>
+    !g.finale && (g.n === 12 || g.n === 15) ? 1 - g.hero : g.n % 2;
+  const names = ["Camille", "Clara"];
+  const alarm = [
+    "L’aigle !",
+    "Le jaguar !",
+    "Un requin !",
+    "Le caïman !",
+    "La raie !",
+    "Le serpent !",
+  ];
+
+  const line = [
+    "Quel saut !",
+    "Quel envol !",
+    "Joli grab !",
+    "Quelle chute !",
+    "Joli tonneau !",
+    "On survole l’eau !",
+  ];
+  const count = () => (sky ? g.count(g.suns) : g.pop(g.done));
+  const team = (g.team = {
+    cue: null,
+    rescue: null,
+    scout: null,
+    spent: !!entry?.helpUsed,
+    ready: false,
+    serial: 0,
+    turn: (g.n + count()) % 2,
+    underwater: !!g.dive,
+  });
+  function available() {
+    return (
+      !team.spent &&
+      (g.finale ? g.finale.freestyle.landed > 0 : sky ? !!g.suns : count() >= 2)
+    );
+  }
+  team.ready = available();
+  let lastCount = count(),
+    lastSecrets = g.secrets,
+    lastCuts = g.cuts,
+    lastWarps = g.warps,
+    lastEvades = g.drive.evades,
+    lastLanded = 0,
+    lastAlert = null,
+    lastDanger = false,
+    lastRun = g.finale,
+    lastChain = 0,
+    lastGoal = false,
+    next = 0,
+    nextWarning = 0;
+  function speak(kind, text, who, duration = 1.56, priority = 1) {
+    if (priority === 1 && g.time < next) return;
+    if (team.cue && team.cue.priority > priority && g.time < team.cue.end)
+      return;
+    const speaker = who ?? team.turn;
+    team.turn = 1 - speaker;
+    team.cue = {
+      kind,
+      text,
+      speaker,
+      priority,
+      start: g.time,
+      end: g.time + duration,
+      id: ++team.serial,
+    };
+    next = g.time + duration + 1.9;
+  }
+  function warn(text, h) {
+    if (g.time < nextWarning || g.fly) return;
+    nextWarning = g.time + 2.55;
+    speak("alert", text, undefined, 1.34, 3);
+    if (team.cue?.kind === "alert" && h)
+      team.cue.side =
+        Math.sign(
+          (h.x - g.x) * Math.cos(g.heading) - (h.z - g.z) * Math.sin(g.heading),
+        ) || 1;
+  }
+  function rescue(kind, enemy) {
+    // Committed to one save only. Neither checkpoints nor a repeat fall refill it.
+    if (!team.ready || team.spent || g.holding || g.fly || g.status !== "play")
+      return false;
+    team.ready = false;
+    team.spent = true;
+
+    const dive = team.underwater;
+    const helper = partner();
+    team.rescue = {
+      start: g.time,
+      kind,
+      helper,
+      enemy: enemy ? { ...enemy, heading: g.heading } : null,
+    };
+    team.scout = null;
+    if (kind === "air") {
+      if (g.finale) g.finale.oxygen = 6;
+      else g.breath = 6;
+    }
+    if (sky) g.invincible = Math.max(g.invincible, 1.28);
+    else g.shield = Math.max(g.shield, 1.28);
+    if (kind === "hunter") {
+      if (sky) g.stalker = null;
+      else {
+        g.chaser = null;
+        if (g.finale) g.finale.clock = 1.15;
+        else g.escape = max(g.escape, 3.8);
+      }
+    }
+    const message =
+      kind === "air"
+        ? "Respire ! +6 s"
+        : dive
+          ? "Suis mes bulles !"
+          : kind === "hunter"
+            ? helper
+              ? "Par ici, Miette !"
+              : "Miette, à toi !"
+            : g.sea
+              ? "Tiens bon !"
+              : "Je te tiens !";
+    speak("save", message, helper, 1.86, 5);
+    thrill.event("assist");
+    if (!g.finale) mark();
+    return true;
+  }
+  function discover(door) {
+    if (g.dive) return;
+    team.scout = { x: door.x, z: door.z, start: g.time };
+    speak("secret", "Suis Miette !", undefined, 1.85, 2);
+  }
+  function observe() {
+    const r = g.finale,
+      t = g.time;
+    if (r !== lastRun) {
+      lastRun = r;
+      team.ready = team.spent = false;
+      team.underwater = r?.chapter === 4;
+      lastLanded = 0;
+      next = nextWarning = 0;
+    }
+    if (g.warps !== lastWarps || r?.loss) {
+      lastWarps = g.warps;
+      team.cue = team.rescue = team.scout = null;
+      lastAlert = null;
+      lastDanger = false;
+      next = nextWarning = 0;
+    }
+    if (r?.loss) {
+      team.ready = false;
+      return;
+    }
+    if (team.cue && t >= team.cue.end) team.cue = null;
+    if (team.rescue && t - team.rescue.start >= 1.55) team.rescue = null;
+    if (team.scout && (g.fly || t - team.scout.start >= 2.35))
+      team.scout = null;
+    const gained = !team.ready && available();
+    team.ready = available();
+    const h = sky ? g.stalker : g.chaser;
+    const target = h && (sky || h.mode === "aim" || h.mode === "fire");
+    const e = g.peril;
+    const low = team.underwater && (r ? r.oxygen : g.breath) < 4;
+    const danger = !!(low || e.warningText || (r && g.drive.warning > 0.64));
+    if (target && h !== lastAlert) {
+      lastAlert = h;
+      const name = sky
+        ? "Croque-Soleil !"
+        : g.n === 2
+          ? "Le serpent !"
+          : alarm[Math.floor((g.n - 1) / 3)];
+      warn(name, h);
+    } else if (danger && !lastDanger) {
+      warn(
+        low
+          ? "Vite, de l’air !"
+          : e.wave
+            ? "La vague !"
+            : e.rocks.length
+              ? g.n === 15
+                ? "Les caisses !"
+                : "Les rochers !"
+              : sky
+                ? "La feuille !"
+                : r
+                  ? "Ça se rapproche !"
+                  : "Le pont !",
+        e.wave || e.rocks[0],
+      );
+    }
+    lastDanger = danger;
+    if (sky && !team.scout && !lastGoal) {
+      const door = g.islands.find(
+        (p) =>
+          p.kind === "veil" &&
+          !(g.secrets & p.bit) &&
+          hypot(p.x - g.x, p.z - g.z) < 12,
+      );
+      if (door) {
+        discover(door);
+        lastGoal = true;
+      }
+    } else if (
+      sky &&
+      lastGoal &&
+      g.islands.every(
+        (p) => p.kind !== "veil" || hypot(p.x - g.x, p.z - g.z) > 17,
+      )
+    )
+      lastGoal = false;
+    if (gained) speak("ready", "Je te couvre !", partner(), 1.7, 2);
+    else if (r && r.freestyle.landed > lastLanded)
+      speak("joy", line[r.chapter], undefined, 1.52, 2);
+    else if (g.drive.evades > lastEvades) {
+      if (team.cue?.kind === "alert") team.cue = null;
+      speak(
+        "joy",
+        ["De justesse !", "On est passés !", "Bien esquivé !"][
+          g.drive.evades % 3
+        ],
+        undefined,
+        1.38,
+        2,
+      );
+    } else if (g.secrets !== lastSecrets || g.cuts !== lastCuts)
+      speak(
+        "joy",
+        g.secrets !== lastSecrets
+          ? team.underwater
+            ? "On a trouvé !"
+            : "Bien vu, Miette !"
+          : "Quel raccourci !",
+        undefined,
+        1.7,
+        2,
+      );
+    else if (!r && count() > lastCount) {
+      const other = 1 - g.hero;
+      speak(
+        "joy",
+        sky
+          ? "Il brille !"
+          : g.n === 12 || g.n === 15
+            ? "Bravo, " + names[g.hero] + " !"
+            : count() === 6
+              ? "On y est !"
+              : [
+                  "On continue !",
+                  "Bien joué !",
+                  "À nous deux !",
+                  "Encore un !",
+                ][(g.n + count()) % 4],
+        g.n === 12 || g.n === 15 ? other : undefined,
+      );
+    } else if (sky && g.chain > lastChain && g.chain >= 2)
+      speak("joy", "Quel saut !");
+    lastCount = count();
+    lastEvades = g.drive.evades;
+    lastLanded = r?.freestyle.landed || 0;
+    lastCuts = g.cuts;
+    lastSecrets = g.secrets;
+    lastChain = g.chain;
+  }
+  return { observe, rescue, discover };
+}
+if (typeof module !== "undefined") module.exports = createTeam;
 
 ;
 // World-space platforming. No spline, forward axis, elapsed-time gate or automated steering.
@@ -2411,12 +2684,16 @@ function createGarden(saved) {
       ? createThrill
       : require("./adrenaline.js")
   )(g);
+  const allies = (
+    typeof createTeam === "function" ? createTeam : require("./team.js")
+  )(g, entry, thrill, mark);
   const perils = (
     typeof createPerils === "function" ? createPerils : require("./perils.js")
   )(g, thrill);
   function snapshot() {
     return {
       garden: 1,
+      ...(g.team.spent ? { helpUsed: true } : {}),
       i: g.i,
       anchor: g.anchor,
       time: g.time,
@@ -2507,6 +2784,11 @@ function createGarden(saved) {
     } else g.lastPad = null;
   }
   function step(dt, u) {
+    if (g.status !== "play") return;
+    advance(dt, u);
+    allies.observe();
+  }
+  function advance(dt, u) {
     if (g.status !== "play") return;
     const oldGround = g.ground,
       oldX = oldGround?.x,
@@ -2630,7 +2912,7 @@ function createGarden(saved) {
     if (!g.invincible && !g.dash)
       for (const h of brambles)
         if (hypot(h.x - g.x, h.z - g.z, h.y - g.y - 0.73) < 1.17)
-          return miss("Épines !");
+          return allies.rescue("collision") || miss("Épines !");
     const p = g.ground;
     if (
       p?.kind === "sun" &&
@@ -2649,7 +2931,13 @@ function createGarden(saved) {
       );
     }
     // The final chase starts only after the player heads into the southern crossing.
-    if (g.suns === 7 && g.z > 9 && abs(g.x) < 8 && !g.stalker) {
+    if (
+      !g.team.rescue &&
+      g.suns === 7 &&
+      g.z > 9 &&
+      abs(g.x) < 8 &&
+      !g.stalker
+    ) {
       g.stalker = { x: g.x, z: g.z - 10, y: g.y + 1 };
       g.anchor = "nid";
       mark();
@@ -2663,7 +2951,8 @@ function createGarden(saved) {
         dy = g.y + 0.8 - h.y;
       const d = hypot(dx, dz, dy);
       if (g.z < 4 || abs(g.x) > 13) g.stalker = null;
-      else if (d < 1.53 && !g.dash) return miss("Croque-Soleil !");
+      else if (d < 1.53 && !g.dash)
+        return allies.rescue("hunter", h) || miss("Croque-Soleil !");
       else {
         const f = min(
           1,
@@ -2916,7 +3205,7 @@ if (typeof module !== "undefined") module.exports = createFreestyle;
 
 ;
 // The same cross sections drive navigation, rendering and collision. Distance s = -z.
-function createEscape(g, thrill, perils) {
+function createEscape(g, thrill, perils, allies) {
   const { sin, cos, hypot, PI, abs, min, max, exp, atan2, floor } = Math;
   const chapter = g.n / 3 - 1;
   const [name, sport, L, pattern, dip, amp, fall, pace, buttons, tip] = [
@@ -3311,7 +3600,7 @@ function createEscape(g, thrill, perils) {
         g.jump < 1.55 &&
         !g.shield
       )
-        return fail(r, e.name + " !");
+        return allies.rescue("hunter", h) || fail(r, e.name + " !");
       if (h.travel >= h.length) {
         g.chaser = null;
         r.clock = 0.72;
@@ -3454,7 +3743,8 @@ function createEscape(g, thrill, perils) {
       g.vy += (ascent * 5.45 - g.vy) * (1 - exp(-11 * dt));
       g.depth = min(4.5, max(-4.5, g.depth + g.vy * dt));
       r.oxygen -= dt;
-      if (r.oxygen <= 0) return fail(r, "À court d’air !");
+      if (r.oxygen <= 0 && !allies.rescue("air"))
+        return fail(r, "À court d’air !");
     }
     if (kayak) {
       if (u.B && left < 23 && left >= -1 && !gate.lit) {
@@ -4276,6 +4566,9 @@ function createExpedition(n, save, showcase = false) {
       ? createThrill
       : require("./adrenaline.js")
   )(g);
+  const allies = (
+    typeof createTeam === "function" ? createTeam : require("./team.js")
+  )(g, entry, thrill, mark);
   const perils = (
     typeof createPerils === "function" ? createPerils : require("./perils.js")
   )(g, thrill);
@@ -4283,12 +4576,13 @@ function createExpedition(n, save, showcase = false) {
     n % 3 === 0
       ? (typeof createEscape === "function"
           ? createEscape
-          : require("./escape.js"))(g, thrill, perils)
+          : require("./escape.js"))(g, thrill, perils, allies)
       : null;
   function snapshot() {
     const { i, anchor, time, done, secrets, cuts, falls, hero, peak, seen } = g;
     return {
       edition: 113,
+      ...(g.team.spent && !g.finale ? { helpUsed: true } : {}),
       ...(g.finale ? { finale: true } : {}),
       n,
       i,
@@ -4615,6 +4909,11 @@ function createExpedition(n, save, showcase = false) {
   }
   function step(dt, u) {
     if (g.status !== "play") return;
+    advance(dt, u);
+    allies.observe();
+  }
+  function advance(dt, u) {
+    if (g.status !== "play") return;
     g.time += dt;
     if (g.finale) return finishRun.step(dt, u);
     for (const key of [
@@ -4650,7 +4949,8 @@ function createExpedition(n, save, showcase = false) {
       return;
     }
     for (const d of doors)
-      if (dist(d, g) < 13 && !(g.seen & d.bit)) {
+      if (dist(d, g) < (dive ? 13 : 24) && !(g.seen & d.bit)) {
+        allies.discover(d);
         g.seen |= d.bit;
         say("Un passage tout près…");
         mark();
@@ -4673,7 +4973,7 @@ function createExpedition(n, save, showcase = false) {
         max(-5.2, g.y + dt * ((u.a ? 1 : 0) - (u.b ? 1 : 0)) * 5.45),
       );
       g.breath = g.y >= 5.6 ? 32 : g.breath - dt;
-      if (g.breath <= 0) return miss("Manque d’air");
+      if (g.breath <= 0 && !allies.rescue("air")) return miss("Manque d’air");
       if (pulse) {
         g.sonar = 1.4;
         g.boost = 0.65;
@@ -4865,7 +5165,12 @@ function createExpedition(n, save, showcase = false) {
     for (const h of hazards) {
       const d = hypot(h.x - g.x, h.z - g.z, h.y - g.y - (dive ? 0 : 0.58)),
         r = boat ? 2.05 : 1.52;
-      if (d < r && !g.shield && !(n === 17 && g.boost))
+      if (
+        d < r &&
+        !g.shield &&
+        !(n === 17 && g.boost) &&
+        !allies.rescue("collision")
+      )
         return miss(n === 17 ? "Pris dans les racines" : "Collision");
       thrill.skim(h, d, r, g.velocity > pace * 0.73);
     }
@@ -4884,7 +5189,7 @@ function createExpedition(n, save, showcase = false) {
         return;
       }
     }
-    if (g.status === "play") thrill.hunt(dt, pace, dist, miss);
+    if (g.status === "play") thrill.hunt(dt, pace, dist, miss, allies);
   }
   return { state: g, snapshot, step };
 }
@@ -5029,6 +5334,324 @@ if(!swim&&id!==10){
  float a=sin(co.x*2.+sin(co.y*4.))+cos(co.y*3.+co.x*.7)+.39*sin(co.x*11.+co.y*7.)+.18*sin(co.x*18.-co.y*23.);
  c=mix(c,${night?'vec3(.39,.21,.56)':sunset?'vec3(1.,.61,.39)':'vec3(1.,.94,.83)'},smoothstep(.68,1.81,a)*smoothstep(.0,.29,h)*.47);
  gl_FragColor=vec4(c,1.);`)
+}
+
+;
+// Portrait thumbnails come from the same registered artwork and facial renderer
+// as the characters on the course. Bake once, before the first frame.
+const teamPortraits = [[], []];
+const teamPoses = [
+  { joy: 0.39, cheek: 0.2, up: 0.12, glance: 0.35, shut: 0, alarm: 0 },
+  { joy: 0.02, cheek: 0.04, up: 0.56, glance: 0.84, shut: 0, alarm: 1 },
+  { joy: 0.97, cheek: 0.93, up: 0.23, glance: 0.42, shut: 0, alarm: 0 },
+  { joy: 0.6, cheek: 0.76, up: 0.04, glance: 0.28, shut: 0.98, alarm: 0 },
+  { joy: 0.05, cheek: 0.14, up: 0.24, glance: 0.57, shut: 0, alarm: 0.55 },
+];
+function preparePortraits(boy, paint) {
+  const list = teamPortraits[boy ? 0 : 1];
+  if (list.length) return;
+  for (const pose of teamPoses) {
+    const src = paint(pose);
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 160;
+    const pen = tile.getContext("2d");
+    pen.imageSmoothingQuality = "high";
+    const size = boy ? 355 : 332;
+    pen.drawImage(src, boy ? 24 : 67, boy ? 9 : -9, size, size, 0, 0, 160, 160);
+    list.push(tile);
+  }
+}
+function teamEase(x) {
+  x = cl(x);
+  return x * x * (3 - 2 * x);
+}
+// Both children hear a warning. A partner looks up a moment after the speaker.
+function actTogether(live, boy) {
+  const c = g.team?.cue;
+  if (!c) return live;
+  const speaks = boy === (c.speaker === 0);
+  const t = g.time - c.start - (speaks ? 0 : 0.115);
+  if (t <= 0) return live;
+  const a = teamEase(t / 0.135) * teamEase((c.end - g.time) / 0.31);
+  const alarm =
+    a *
+    (c.kind === "alert"
+      ? 1
+      : c.kind === "save"
+        ? 1 - teamEase((t - 0.53) / 0.48)
+        : 0);
+  const m = { ...live.m };
+  const look = c.side || ((g.hero ?? 0) === (boy ? 0 : 1) ? 1 : -1);
+  m.glance = mix(m.glance, look * (speaks ? 0.68 : 0.88), a);
+  m.up = mix(m.up, c.kind === "secret" ? 0.85 : alarm ? 0.52 : 0.16, a);
+  m.joy = mix(m.joy, 0.95 - 0.12 * Math.cos(13 * t), a);
+  m.joy = mix(m.joy, 0.05, alarm);
+  m.cheek = mix(m.cheek, m.joy, a);
+  m.alarm = alarm * (speaks ? 0.88 + 0.12 * sin(19 * t) : 0.78);
+  m.shut = max(
+    m.shut,
+    teamEase((0.067 - abs(t - 0.74)) / 0.05) * a * (1 - alarm),
+  );
+  const turn = teamEase((t - 0.065) / 0.24) * teamEase((c.end - g.time) / 0.43);
+  const head = {
+    glance: mix(live.head.glance, look * 2.7, turn),
+    up: mix(live.head.up, m.up, turn),
+  };
+  return { m, head };
+}
+function teamReach() {
+  const event = g.team?.rescue;
+  if (!event || g.finale?.freestyle.trick || g.fly) return 0;
+  const t = g.time - event.start;
+  return teamEase(t / 0.32) * teamEase((1.28 - t) / 0.55);
+}
+function sharedPose(p, origin, active, heading, spacing) {
+  if (active) return;
+  const f = teamReach();
+  if (f) p.lerp(origin.clone().add(polar(spacing, heading + PI / 2)), f);
+}
+function reactionHUD(quiet) {
+  const panel = document.querySelector("#response");
+  const cue = g.team.cue;
+  const token = document.querySelector("#lifeline");
+  token.hidden = !g.team.ready;
+  panel.hidden = !cue || state !== "play";
+  if (panel.hidden) return;
+  const t = g.time - cue.start,
+    left = cue.end - g.time;
+  const worried = cue.kind === "alert" || (cue.kind === "save" && t < 0.67);
+  const pose = quiet
+    ? worried
+      ? 1
+      : 2
+    : t < 0.07 || left < 0.12
+      ? 0
+      : worried
+        ? (t > 0.19 && t < 0.31) || t > 0.68
+          ? 4
+          : 1
+        : t > 0.76 && t < 0.86
+          ? 3
+          : 2;
+  const tile = teamPortraits[cue.speaker][pose];
+  const frame = panel.querySelector("canvas");
+  if (panel.message !== cue) {
+    panel.message = cue;
+    panel.dataset.mood = cue.kind;
+    panel.dataset.who = cue.speaker;
+    panel.querySelector("strong").textContent = cue.speaker
+      ? "Clara"
+      : "Camille";
+    panel.querySelector("span").textContent = cue.text;
+  }
+  if (tile && frame.lastTile !== tile) {
+    const pen = frame.getContext("2d");
+    pen.clearRect(0, 0, 160, 160);
+    pen.drawImage(tile, 0, 0);
+    frame.lastTile = tile;
+  }
+  const settle = quiet ? 1 : teamEase(t / 0.14) * teamEase(left / 0.21);
+  panel.style.opacity = settle;
+  panel.style.transform = "translateX(" + -15 * (1 - settle) + "px)";
+  frame.style.transform = quiet
+    ? ""
+    : "rotate(" + (worried ? -6 : 4) * sin(t * 5) * Math.exp(-1.7 * t) + "deg)";
+}
+
+// A bank towards the real threat, then a low pass and a climbing turn. Miette
+// remains above water. In a dive the same effect is a stream of air bubbles.
+function flightDirector(bird, quiet) {
+  const count = 38,
+    points = new T.BufferGeometry();
+  const xyz = new T.Float32BufferAttribute(new Float32Array(count * 3), 3);
+  points.setAttribute("position", xyz);
+  const dust = new T.Points(
+    points,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        color: { value: C(0xffde6f) },
+        power: { value: 0 },
+        bubble: { value: 0 },
+      },
+      vertexShader: `attribute float size;varying float strength;void main(){
+    vec4 pos=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*pos;
+    gl_PointSize=clamp(size*42./max(.6,-pos.z),1.,20.);strength=size;
+  }`,
+      fragmentShader: `varying float strength;uniform vec3 color;uniform float power,bubble;
+   void main(){
+    vec2 p=gl_PointCoord-.5;float r=length(p);
+    float star=max(0.,1.-r*2.)*pow(max(0.,1.-abs(p.x*p.y)*14.),4.);
+    float ring=1.-smoothstep(.025,.092,abs(r-.33));
+    gl_FragColor=vec4(mix(color,vec3(1.),.26+star*.67),mix(star,ring,bubble)*power*strength);
+   }`,
+    }),
+  );
+  const sizes = new T.Float32BufferAttribute(new Float32Array(count), 1);
+  points.setAttribute("size", sizes);
+  dust.frustumCulled = false;
+  dust.visible = false;
+  dust.renderOrder = 8;
+  scene.add(dust);
+  const history = [];
+  let prev = null,
+    warp = -1,
+    priorTime = -1;
+  return function (t, pos) {
+    const { scout, rescue, underwater } = g.team;
+    const h = g.chaser || g.stalker;
+    const aim = h && h.mode !== "track" && !underwater;
+    const saveAge = rescue ? g.time - rescue.start : 0;
+    const spotAge = scout ? g.time - scout.start : 0;
+    const standard = pos
+      .clone()
+      .add(
+        polar(
+          garden ? 1.62 : 1.97,
+          g.heading - 1.11 + 0.32 * sin(t),
+          1.96 + 0.23 * sin(3 * t),
+        ),
+      );
+    let heading = g.heading + 0.21 * sin(2 * t),
+      bank = 0;
+    const p = standard.clone();
+    const forward = polar(1, g.heading),
+      right = polar(1, g.heading + PI / 2);
+    if (rescue) {
+      const u = cl(saveAge / 1.49);
+      const f = (rescue.enemy ? 1 : teamEase(u * 5)) * teamEase((1 - u) * 3);
+      const sign = rescue.enemy?.side || 1;
+      const approach = pos
+        .clone()
+        .addScaledVector(forward, 2.1 - 1.68 * sin(PI * u));
+      approach.addScaledVector(right, sign * (1.8 - 3.85 * teamEase(u / 0.77)));
+      approach.y +=
+        1.52 +
+        0.45 * teamEase(u / 0.26) -
+        0.39 * sin(tau * u) +
+        0.53 * teamEase((u - 0.22) * 2.5);
+      p.lerp(approach, f);
+      bank = sign * 33 * sin(u * tau + 0.4);
+    } else if (aim) {
+      const approach = pos.clone().addScaledVector(forward, 2.1);
+      approach.addScaledVector(right, (h.side || 1) * 1.8);
+      approach.y += 1.52 + 0.22 * sin(t * 9);
+      const f = garden
+        ? 0.86
+        : h.mode === "fire"
+          ? 1
+          : teamEase((g.peril.warning - h.time) / 0.45);
+      p.lerp(approach, f);
+      bank = 17 * f;
+    } else if (scout) {
+      const u = spotAge / 2.35;
+      const to = V(scout.x - pos.x, 0, scout.z - pos.z);
+      const ahead = pos
+        .clone()
+        .addScaledVector(to, min(0.8, 8.5 / max(0.1, to.length())));
+      ahead.y += 2.38 + 0.72 * sin(PI * u);
+      p.lerp(ahead, teamEase(u * 3) * teamEase((1 - u) * 3));
+      bank = -21 * sin(tau * u);
+    }
+    if (
+      prev !== g ||
+      warp !== g.warps ||
+      t - priorTime > 0.3 ||
+      t < priorTime
+    ) {
+      history.length = 0;
+      prev = g;
+      warp = g.warps;
+    }
+    const last = history[0]?.p;
+    if (last && (rescue || aim || scout)) {
+      const step = p.clone().sub(last);
+      if (step.lengthSq() > 0.0002) heading = Math.atan2(step.x, step.z);
+    }
+    if (!underwater) {
+      bird.draw(2 + (t % 7.5), p, heading, 6, 1, V(0, -80));
+      bird.actor.rotateZ(quiet ? 0 : (bank * PI) / 180);
+      // Keep the wings distinct in the dark and in backlit water.
+      bird.actor.scale.setScalar(1.16 + 0.24 * teamReach());
+    }
+    if (t !== priorTime)
+      history.unshift({ p, t, lit: !!(rescue || scout || aim) });
+    priorTime = t;
+    while (
+      history.length > count ||
+      (history.length && t - history.at(-1).t > 0.47)
+    )
+      history.pop();
+    dust.visible =
+      !quiet && (underwater ? !!rescue : history.some((x) => x.lit));
+    if (!dust.visible) return;
+    const m = dust.material.uniforms;
+    m.bubble.value = underwater ? 1 : 0;
+    m.power.value = rescue ? teamEase((1.55 - saveAge) / 0.39) : 1;
+    m.color.value.setHex(
+      underwater ? 0x58eeff : rescue ? 0x58ffcc : scout ? 0xff61d2 : 0xffc72b,
+    );
+    for (let j = 0; j < count; j++) {
+      const a = j * 2.4;
+      if (underwater) {
+        const f = (j / count + saveAge * 1.16) % 1;
+        const v = pos
+          .clone()
+          .addScaledVector(right, 0.58 + cos(a) * (0.18 + 0.41 * f))
+          .addScaledVector(forward, 0.43 + sin(a) * 0.35);
+        xyz.setXYZ(j, v.x, v.y + 0.12 + f * f * 2.3, v.z);
+        sizes.setX(j, (1 - f) * 1.24);
+      } else {
+        const row = history[j];
+        if (!row?.lit) {
+          sizes.setX(j, 0);
+          continue;
+        }
+        const u = (t - row.t) / 0.47;
+        xyz.setXYZ(
+          j,
+          row.p.x + 0.33 * u * cos(a),
+          row.p.y - 0.47 * u * u,
+          row.p.z + 0.33 * u * sin(a),
+        );
+        sizes.setX(j, 1.68 * (1 - u));
+      }
+    }
+    sizes.needsUpdate = xyz.needsUpdate = true;
+  };
+}
+// Keep the intercepted hunter visible as it veers away. The path is cosmetic
+// once the corresponding hit has been consumed by the team.
+function fleeingHunter() {
+  const save = g.team.rescue;
+  if (!save?.enemy) return null;
+  const u = (g.time - save.start) / 1.17;
+  if (u >= 1) return null;
+  const h = save.enemy,
+    d = h.side || 1;
+
+  const cross = d * 12.3 * teamEase(u / 0.93),
+    along = 10.4 * u;
+  // Keep the defeated animal moving out and ahead of the children.
+  const x = h.x + sin(h.heading) * along + cos(h.heading) * cross,
+    z = h.z + cos(h.heading) * along - sin(h.heading) * cross;
+  const y = g.team.underwater
+    ? h.y - 6 * u
+    : garden
+      ? h.y - 8 * u * u
+      : g.level(x, z, g.time) + (g.peril.animal === "eagle" ? 7 * u : 0);
+  return {
+    ...h,
+    x,
+    y,
+    z,
+    fade: teamEase((1 - u) / 0.48),
+    look: {
+      x: x + sin(h.heading) + d * cos(h.heading),
+      z: z + cos(h.heading) - d * sin(h.heading),
+    },
+  };
 }
 
 ;
@@ -5314,8 +5937,8 @@ function paint(clock,P,delta){
   const sx=315*sin(lean)-d*counter,sy=hip+313*cos(lean)+d*rollY+4*cos(load-.67)
   const spread=160+7*cos(beat-.15)+r*4
   const S=P(sx,sy,d*125+chestZ)
-  const E=P(sx+mix(mix(pose[j],88,manual.tuck),77,manual.grasp),sy+mix(mix(pose[j+1],-194+manual.open*377,manual.tuck),229,manual.grasp),d*spread+chestZ*.8)
-  const H=P(sx+mix(mix(pose[j+2],246,manual.tuck),153,manual.grasp),sy+mix(mix(pose[j+3],-316+manual.open*626,manual.tuck),484,manual.grasp),d*(spread+13-(21+63*r)*cl(pose[j+2]/220))+chestZ*.45)
+  const contact=d===manual.toward?manual.help:0;const E=P(sx+mix(mix(mix(pose[j],88,manual.tuck),77,manual.grasp),28,contact),sy+mix(mix(mix(pose[j+1],-194+manual.open*377,manual.tuck),229,manual.grasp),-105,contact),d*mix(spread,287,contact)+chestZ*.8)
+  const H=P(sx+mix(mix(mix(pose[j+2],246,manual.tuck),153,manual.grasp),92,contact),sy+mix(mix(mix(pose[j+3],-316+manual.open*626,manual.tuck),484,manual.grasp),boy?-143:-18,contact),d*mix(spread+13-(21+63*r)*cl(pose[j+2]/220),boy?501:539,contact)+chestZ*.45)
   function limb(depth,draw){
    const visibility=blend(depth,-.069,.07)
    layers.push([depth,draw,'arm',visibility])
@@ -5846,7 +6469,7 @@ function liveEye(g,eye,m,dir,visibility){
  glow(g,0,-5,w*1.67,34,'#f79d55')
  glow(g,0,-6,w*1.58,33,'#ffa85e')
  glow(g,0,0,w*1.47,23,'#f99e58')
- const lash=low*.63*shut-(high-1.6*m.joy-(old?0:1.55*m.cheek+1.1*m.effort))*open,edge=shut*1.5
+ const lash=low*.63*shut-(high+3.1*(m.alarm||0)-1.6*m.joy-(old?0:1.55*m.cheek+1.1*m.effort))*open,edge=shut*1.5
  g.beginPath();g.moveTo(-w,edge)
  g.bezierCurveTo(-w*.54,lash*1.36,w*.72,lash*1.36,w,edge)
  g.quadraticCurveTo(0,mix(low*1.95,2*lash-edge,shut*shut), -w,edge)
@@ -5893,7 +6516,7 @@ function smile(g,points,m,visibility){
  g.quadraticCurveTo(mid,2*curve-corner,far,corner-1)
  g.quadraticCurveTo(mid,2*(curve+opening)-corner,inset,corner)
  g.fillStyle='#7d341d';g.fill()
- if(opening>1){
+ if(opening>1&&alarm<.28){
   g.save();g.clip()
   g.drawImage(headsFront(),146,269,94,29,inset,curve-7,far-inset,27)
   g.restore()
@@ -6010,6 +6633,16 @@ function performer(random=Math.random){
  return {m,head,tick,notice}
 }
 const live=performer()
+ if(garden||free)Promise.resolve().then(()=>drawings).then(()=>{
+   preparePortraits(boy,pose=>{
+     reactionState={m:{...live.m,...pose},head:live.head}
+     const yaw=boy?.25:.28
+     if(boy)placeFace(crown(yaw*180/pi,1),[0,0,1],0,yaw,.12,.1)
+     else placeFace([0,0,1],0,yaw,.12,.1)
+     return faceArt
+   })
+   reactionState=live
+ })
 let reactionState=live
 function advanceFace(dt,t){
  const yaw=manual?manual.yaw:startAngle+reverse*(travel(t).distance*unitScale/RADIUS+pi/2)
@@ -6025,13 +6658,13 @@ function lips(g,points,m,a,dir){
 
  const joy=m.joy,cheek=m.cheek,span=Math.hypot(u-x,v-y)
  const ease=ease01((joy-.36)/.58)
- const width=span*(1-.23*(1-cheek)*(1-profile*.39))
+ const width=span*(1-.29*(m.alarm||0)-.23*(1-cheek)*(1-profile*.39))
  const mid=span*(.5+.075*profile)
  const asym=dir*m.corner*(1-profile)*2.8
- const rest=1-cheek
+ const rest=1-cheek,alarm=m.alarm||0
  const lift=rest*(6-5*profile)+.7*m.breath
- const drop=(5.5+2.25*cheek)*(1-.48*profile)
- const opening=(h*.78)*ease+1.2*m.effort*(.5+.5*m.breath)
+ const drop=(5.5+2.25*cheek-10*alarm)*(1-.48*profile)
+ const opening=alarm*h*.68+(h*.78)*ease+1.2*m.effort*(.5+.5*m.breath)
  const left=mid-width/2,right=mid+width/2
  const l=lift+asym,r=lift-asym-1.6*profile
  const center=lift+drop
@@ -6095,7 +6728,7 @@ function draw(t,a,dt,look,order){
  const location=a.pos,heading=a.heading
  const yaw=heading
  actor.renderOrder=order;facePlane.renderOrder=order+1
- live.tick(dt,travel(t).power,yaw,true)
+ live.tick(dt,travel(t).power,yaw,true);reactionState=actTogether(live,boy);manual.help=a.help||0;manual.toward=a.toward||1
  if(look)live.notice(look[0],look[1])
  if(boy)expressionTime=t
  actor.position.copy(location);actor.position.y+=.83;actor.quaternion.copy(camera.quaternion)
@@ -6385,8 +7018,8 @@ function paint(clock,P,delta){
   const sx=300*sin(lean)-d*counter,sy=hip+297*cos(lean)+d*rollY+4*cos(load-.67)
   const spread=146+7*cos(beat-.15)+r*4
   const S=P(sx,sy,d*112+chestZ)
-  const E=P(sx+mix(mix(pose[j],88,manual.tuck),77,manual.grasp),sy+mix(mix(pose[j+1],-194+manual.open*377,manual.tuck),229,manual.grasp),d*spread+chestZ*.8)
-  const H=P(sx+mix(mix(pose[j+2],246,manual.tuck),153,manual.grasp),sy+mix(mix(pose[j+3],-316+manual.open*626,manual.tuck),484,manual.grasp),d*(spread+13-(21+63*r)*cl(pose[j+2]/220))+chestZ*.45)
+  const contact=d===manual.toward?manual.help:0;const E=P(sx+mix(mix(mix(pose[j],88,manual.tuck),77,manual.grasp),28,contact),sy+mix(mix(mix(pose[j+1],-194+manual.open*377,manual.tuck),229,manual.grasp),-105,contact),d*mix(spread,287,contact)+chestZ*.8)
+  const H=P(sx+mix(mix(mix(pose[j+2],246,manual.tuck),153,manual.grasp),92,contact),sy+mix(mix(mix(pose[j+3],-316+manual.open*626,manual.tuck),484,manual.grasp),boy?-143:-18,contact),d*mix(spread+13-(21+63*r)*cl(pose[j+2]/220),boy?501:539,contact)+chestZ*.45)
   function limb(depth,draw){
    const visibility=blend(depth,-.069,.07)
    layers.push([depth,draw,'arm',visibility])
@@ -6549,6 +7182,16 @@ function performer(random=Math.random){
  return {m,head,tick,notice}
 }
 const live=performer()
+ if(garden||free)Promise.resolve().then(()=>drawings).then(()=>{
+   preparePortraits(boy,pose=>{
+     reactionState={m:{...live.m,...pose},head:live.head}
+     const yaw=boy?.25:.28
+     if(boy)placeFace(crown(yaw*180/pi,1),[0,0,1],0,yaw,.12,.1)
+     else placeFace([0,0,1],0,yaw,.12,.1)
+     return faceArt
+   })
+   reactionState=live
+ })
 let reactionState=live
 function advanceFace(dt,t){
  const yaw=manual?manual.yaw:startAngle+reverse*(travel(t).distance*unitScale/RADIUS+pi/2)
@@ -6818,11 +7461,11 @@ function paintCel(v,dir){
    const wash=g.createRadialGradient(0,0,.68,0,0,1)
    wash.addColorStop(0,'#ffac65');wash.addColorStop(1,'#ffa35700')
    g.save();g.translate(.5*w,.56*h);g.scale(w*.73,1.04*h);g.fillStyle=wash;g.fillRect(-1,-1,2,2);g.restore()
-   const lift=(1-open)*3
-   g.beginPath();g.moveTo(0,lift+dir*m.corner);g.quadraticCurveTo(.47*w,14,w,lift-dir*m.corner)
-   g.quadraticCurveTo(.53*w,14+open*h*1.6,0,lift+dir*m.corner)
+   const worry=m.alarm||0,lift=(1-open)*3+9*worry
+   g.beginPath();g.moveTo(w*.18*worry,lift+dir*m.corner);g.quadraticCurveTo(.47*w,14-14*worry,w-w*.18*worry,lift-dir*m.corner)
+   g.quadraticCurveTo(.53*w,14+open*h*1.6+10*worry,w*.18*worry,lift+dir*m.corner);if(worry){g.fillStyle='#75341f';g.fill()}
    g.strokeStyle='#933619';g.lineWidth=1.9;g.stroke();g.clip()
-   g.translate(0,6);g.scale(1,max(.04,open));g.rotate(-Math.atan2(z-b,w));g.drawImage(v.c,-x,-y-6);g.restore()
+   g.globalAlpha*=1-worry;g.translate(0,6);g.scale(1,max(.04,open));g.rotate(-Math.atan2(z-b,w));g.drawImage(v.c,-x,-y-6);g.restore()
   }
  }
  g.restore();return v.layer
@@ -7023,7 +7666,7 @@ function draw(t,a,dt,look,order){
  const location=a.pos,heading=a.heading
  const yaw=heading
  actor.renderOrder=order;facePlane.renderOrder=order+1
- live.tick(dt,travel(t).power,yaw,true)
+ live.tick(dt,travel(t).power,yaw,true);reactionState=actTogether(live,boy);manual.help=a.help||0;manual.toward=a.toward||1
  if(look)live.notice(look[0],look[1])
  if(boy)expressionTime=t
  actor.position.copy(location);actor.position.y+=.83;actor.quaternion.copy(camera.quaternion)
@@ -7907,7 +8550,7 @@ function liveEye(g,eye,m,dir,visibility){
  glow(g,0,-5,w*1.67,34,'#f79d55')
  glow(g,0,-6,w*1.58,33,'#ffa85e')
  glow(g,0,0,w*1.47,23,'#f99e58')
- const lash=low*.63*shut-(high-1.6*m.joy-(old?0:1.55*m.cheek+1.1*m.effort))*open,edge=shut*1.5
+ const lash=low*.63*shut-(high+3.1*(m.alarm||0)-1.6*m.joy-(old?0:1.55*m.cheek+1.1*m.effort))*open,edge=shut*1.5
  g.beginPath();g.moveTo(-w,edge)
  g.bezierCurveTo(-w*.54,lash*1.36,w*.72,lash*1.36,w,edge)
  g.quadraticCurveTo(0,mix(low*1.95,2*lash-edge,shut*shut), -w,edge)
@@ -7954,7 +8597,7 @@ function smile(g,points,m,visibility){
  g.quadraticCurveTo(mid,2*curve-corner,far,corner-1)
  g.quadraticCurveTo(mid,2*(curve+opening)-corner,inset,corner)
  g.fillStyle='#7d341d';g.fill()
- if(opening>1){
+ if(opening>1&&alarm<.28){
   g.save();g.clip()
   g.drawImage(headsFront(),146,269,94,29,inset,curve-7,far-inset,27)
   g.restore()
@@ -8071,6 +8714,16 @@ function performer(random=Math.random){
  return {m,head,tick,notice}
 }
 const live=performer()
+ if(garden||free)Promise.resolve().then(()=>drawings).then(()=>{
+   preparePortraits(boy,pose=>{
+     reactionState={m:{...live.m,...pose},head:live.head}
+     const yaw=boy?.25:.28
+     if(boy)placeFace(crown(yaw*180/pi,1),[0,0,1],0,yaw,.12,.1)
+     else placeFace([0,0,1],0,yaw,.12,.1)
+     return faceArt
+   })
+   reactionState=live
+ })
 let reactionState=live
 function advanceFace(dt,t){
  const yaw=manual?manual.yaw:startAngle+reverse*(travel(t).distance*unitScale/RADIUS+pi/2)
@@ -8086,13 +8739,13 @@ function lips(g,points,m,a,dir){
 
  const joy=m.joy,cheek=m.cheek,span=Math.hypot(u-x,v-y)
  const ease=ease01((joy-.36)/.58)
- const width=span*(1-.23*(1-cheek)*(1-profile*.39))
+ const width=span*(1-.29*(m.alarm||0)-.23*(1-cheek)*(1-profile*.39))
  const mid=span*(.5+.075*profile)
  const asym=dir*m.corner*(1-profile)*2.8
- const rest=1-cheek
+ const rest=1-cheek,alarm=m.alarm||0
  const lift=rest*(6-5*profile)+.7*m.breath
- const drop=(5.5+2.25*cheek)*(1-.48*profile)
- const opening=(h*.78)*ease+1.2*m.effort*(.5+.5*m.breath)
+ const drop=(5.5+2.25*cheek-10*alarm)*(1-.48*profile)
+ const opening=alarm*h*.68+(h*.78)*ease+1.2*m.effort*(.5+.5*m.breath)
  const left=mid-width/2,right=mid+width/2
  const l=lift+asym,r=lift-asym-1.6*profile
  const center=lift+drop
@@ -8159,9 +8812,10 @@ function update(roll,yaw){
  gust*=exp(-dt*6)
  phaseWind+=dt*(.56+.58*wind+.12*sin(2.3*time)+gust)
  live.tick(dt,force,yaw,true)
+ reactionState=actTogether(live,boy)
  const w=cl(wind+.12*sin(3.2*time)+gust)
- const angle=yaw+.056*live.head.glance*sin(abs(yaw))
- const tilt=roll+.017*live.m.breath-.039*live.head.up
+ const angle=yaw+.095*reactionState.head.glance*sin(abs(yaw))
+ const tilt=roll+.017*live.m.breath-.039*reactionState.head.up
  // Limit expensive cel compositing between looks, but sample every blink frame.
  const redraw=time<lastPaint||time-lastPaint>=1/32||abs(angle-previousYaw)>.012||live.m.shut>0||lastPaint<0
  if(redraw){
@@ -8248,6 +8902,16 @@ function performer(random=Math.random){
  return {m,head,tick,notice}
 }
 const live=performer()
+ if(garden||free)Promise.resolve().then(()=>drawings).then(()=>{
+   preparePortraits(boy,pose=>{
+     reactionState={m:{...live.m,...pose},head:live.head}
+     const yaw=boy?.25:.28
+     if(boy)placeFace(crown(yaw*180/pi,1),[0,0,1],0,yaw,.12,.1)
+     else placeFace([0,0,1],0,yaw,.12,.1)
+     return faceArt
+   })
+   reactionState=live
+ })
 let reactionState=live
 function advanceFace(dt,t){
  const yaw=manual?manual.yaw:startAngle+reverse*(travel(t).distance*unitScale/RADIUS+pi/2)
@@ -8517,11 +9181,11 @@ function paintCel(v,dir){
    const wash=g.createRadialGradient(0,0,.68,0,0,1)
    wash.addColorStop(0,'#ffac65');wash.addColorStop(1,'#ffa35700')
    g.save();g.translate(.5*w,.56*h);g.scale(w*.73,1.04*h);g.fillStyle=wash;g.fillRect(-1,-1,2,2);g.restore()
-   const lift=(1-open)*3
-   g.beginPath();g.moveTo(0,lift+dir*m.corner);g.quadraticCurveTo(.47*w,14,w,lift-dir*m.corner)
-   g.quadraticCurveTo(.53*w,14+open*h*1.6,0,lift+dir*m.corner)
+   const worry=m.alarm||0,lift=(1-open)*3+9*worry
+   g.beginPath();g.moveTo(w*.18*worry,lift+dir*m.corner);g.quadraticCurveTo(.47*w,14-14*worry,w-w*.18*worry,lift-dir*m.corner)
+   g.quadraticCurveTo(.53*w,14+open*h*1.6+10*worry,w*.18*worry,lift+dir*m.corner);if(worry){g.fillStyle='#75341f';g.fill()}
    g.strokeStyle='#933619';g.lineWidth=1.9;g.stroke();g.clip()
-   g.translate(0,6);g.scale(1,max(.04,open));g.rotate(-Math.atan2(z-b,w));g.drawImage(v.c,-x,-y-6);g.restore()
+   g.globalAlpha*=1-worry;g.translate(0,6);g.scale(1,max(.04,open));g.rotate(-Math.atan2(z-b,w));g.drawImage(v.c,-x,-y-6);g.restore()
   }
  }
  g.restore();return v.layer
@@ -8725,9 +9389,10 @@ function update(roll,yaw){
  gust*=exp(-dt*6)
  phaseWind+=dt*(.56+.58*wind+.12*sin(2.3*time)+gust)
  live.tick(dt,force,yaw,true)
+ reactionState=actTogether(live,boy)
  const w=cl(wind+.12*sin(3.2*time)+gust)
- const angle=yaw+.056*live.head.glance*sin(abs(yaw))
- const tilt=roll+.017*live.m.breath-.039*live.head.up
+ const angle=yaw+.095*reactionState.head.glance*sin(abs(yaw))
+ const tilt=roll+.017*live.m.breath-.039*reactionState.head.up
  // Limit expensive cel compositing between looks, but sample every blink frame.
  const redraw=time<lastPaint||time-lastPaint>=1/32||abs(angle-previousYaw)>.012||live.m.shut>0||lastPaint<0
  if(redraw){
@@ -9006,6 +9671,14 @@ function paddler(boy, face) {
       if (seaKayak) axis.lerp(V(1, -0.28 * side, 0.17), stunt.fold).normalize();
       else
         axis.lerp(V(side, -0.21 - 0.7 * brace, 0.17), stunt.fold).normalize();
+    }
+    const support = teamReach();
+    if (support) {
+      const helping = g.team.rescue.helper === (boy ? 0 : 1);
+      torso.rotation.z += side * (helping ? 0.31 : 0.14) * support;
+      torso.rotation.y += side * 0.47 * support;
+      axis.lerp(V(side, -0.85, 0.06).normalize(), support).normalize();
+      start.y -= 0.14 * support;
     }
     const end = start.clone().addScaledVector(axis, seaKayak ? 1.39 : 1.64);
     const tip = start
@@ -9290,6 +9963,18 @@ function athlete(boy, face) {
           );
         }
       }
+      if ((swim || surf) && d === ((g.hero ?? 0) === (boy ? 0 : 1) ? -1 : 1)) {
+        const reach = teamReach();
+        if (reach)
+          palmPoint.lerp(
+            V(
+              d * (swim ? 0.68 : 0.71),
+              swim ? 0.04 : 0.83,
+              swim ? -0.52 : -0.24,
+            ),
+            reach,
+          );
+      }
       thigh(hip, k);
       calf(k, footPoint);
       knee.position.copy(k);
@@ -9384,6 +10069,12 @@ function athlete(boy, face) {
       surf && (!free || !g.rowing) ? 0.79 * (1 - rising) : 0,
       0.05 * sin(f),
     );
+    const hold = teamReach();
+    if (hold) {
+      const helping = g.team.rescue.helper === (boy ? 0 : 1);
+      torso.rotation.z += (boy ? -1 : 1) * (helping ? 0.27 : 0.12) * hold;
+      torso.rotation.x -= (bike ? 0.12 : swim ? 0.06 : 0.23) * hold;
+    }
     wheels.forEach((w) => (w.rotation.x = -s / 0.33));
     let roll = 0;
     if (pose?.fold) {
@@ -10889,11 +11580,12 @@ const poseHunter = (() => {
       aim = h.mode === "aim",
       q = fire ? min(1, h.travel / h.aimDist) : 0;
     const look =
-      h.mode === "track"
+      h.look ||
+      (h.mode === "track"
         ? g.finale && cat
           ? g.finale.ribbon(-h.z + 3, g.finale.closest(h.x, -h.z).side)
           : g
-        : g.peril.point(h, (h.travel || 0) + 0.18);
+        : g.peril.point(h, (h.travel || 0) + 0.18));
     const flap = sin(t * (bird ? 8 : 4));
     const rise = bird
       ? 1.14 + 3.74 * (1 - q)
@@ -10915,7 +11607,11 @@ const poseHunter = (() => {
       ray ? 0.19 * flap : 0,
       "YXZ",
     );
-    guardian.visible = guardian.position.distanceTo(camera.position) > 1.65;
+    const distCam = guardian.position.distanceTo(camera.position);
+    guardian.visible = distCam > 1.65;
+    guardian.scale.setScalar(
+      h.look ? h.fade * (0.57 + 0.43 * teamEase((distCam - 2) / 4)) : 1,
+    );
     if (shadow) {
       const sx = g.level(h.x + 0.5, h.z, t) - g.level(h.x - 0.5, h.z, t),
         sz = g.level(h.x, h.z + 0.5, t) - g.level(h.x, h.z - 0.5, t);
@@ -12251,6 +12947,7 @@ const stuntFX = g.escapeLayout && !quiet ? makeStuntFX() : null;
 
 ;
 // Both sets stay loaded for instant entry, death and replay without new network requests.
+const directBird = flightDirector(Miette, quiet);
 const raceRoot = new T.Group();
 scene.add(raceRoot);
 const sportId = g.escapeLayout && [0, 4, 7, 10, 13, 16][g.escapeLayout.chapter];
@@ -12454,6 +13151,12 @@ function freeFrame(t, w, h) {
     eye.add(polar(side * show, a + PI / 2, -0.31 * show));
     target.y += show * (diving ? -0.46 : 0.54);
   }
+  const rescueShot = quiet || intro || g.fly ? 0 : teamReach();
+  if (rescueShot) {
+    eye.lerp(target, rescueShot * (diving ? 0.09 : 0.21));
+    target.y +=
+      rescueShot * (diving ? -0.25 : boat || run?.water ? 0.18 : 0.11);
+  }
   // Pull up over crests; move in front of rock outcrops rather than clipping the player.
   if (!secret && !run) {
     const floor = wet ? g.level(eye.x, eye.z, now) : terrain(eye.x, eye.z);
@@ -12509,14 +13212,15 @@ function freeFrame(t, w, h) {
   }
   if (intro) target.add(polar(-2.36, a + PI / 2));
   else {
-    target.addScaledVector(camLead, 1 - 0.75 * show);
+    target.addScaledVector(camLead, 1 - 0.75 * show - 0.5 * rescueShot);
     if (!secret) target.y += reef ? 0.22 : dock || g.rooftops ? 0.26 : 0.62;
   }
   if (!secret) target.add(polar(0.92, a + PI));
   camera.aspect = w / h;
   camera.fov =
     (run ? 61 : 54) -
-    show * 10 +
+    show * 10 -
+    rescueShot * 8 +
     cl(h / w - 0.85) * 25 +
     (quiet ? 0 : g.rush * 6 + pull * 12 + arc * 6 + 4 * g.drive.push);
   camera.near = 0.1;
@@ -12629,8 +13333,9 @@ function freeFrame(t, w, h) {
     opening.material.color.setHex(g.done === 63 ? 0x55ffe5 : 0x663565);
     opening.material.opacity = g.done === 63 ? 0.64 + 0.2 * sin(t * 3) : 0.45;
   }
-  guardian.visible = !!g.chaser;
-  if (g.chaser) poseHunter(g.chaser, now);
+  const foe = g.chaser || fleeingHunter();
+  guardian.visible = !!foe;
+  if (foe) poseHunter(foe, now);
   if (!run)
     dangers.forEach((m, i) => {
       const p = g.hazards[i];
@@ -12722,14 +13427,28 @@ function freeFrame(t, w, h) {
         p.y = lineY - 1.77;
         escapeView.tow(j, path.x, lineY, p);
       }
-      if (foot && !competing) {
+      const paired = foot && !competing;
+      sharedPose(
+        p,
+        pos,
+        active,
+        g.heading,
+        paired ? 0.99 : diving || swim ? 1.31 : 1.41,
+      );
+      const synced =
+        q.heading +
+        Math.atan2(sin(g.heading - q.heading), cos(g.heading - q.heading)) *
+          teamReach();
+      if (paired) {
         const runner = j ? runClara : runCamille;
         const twist = stuntPose(q.trick);
         runner.draw(
           (held || run?.cable ? 0 : q.motion) / (j ? 2.87 : 3.22),
           {
             pos: p,
-            heading: q.heading + twist.spin,
+            heading: synced + twist.spin,
+            help: teamReach(),
+            toward: active ? 1 : -1,
             tuck: twist.fold,
             open: twist.link,
             rest: held ? 1 : q.rest,
@@ -12753,7 +13472,7 @@ function freeFrame(t, w, h) {
           now,
           q.motion,
           p,
-          q.heading - PI + g.spin,
+          synced - PI + g.spin,
           cl(g.jump / 3),
           stuntPose(q.trick),
         );
@@ -12766,23 +13485,8 @@ function freeFrame(t, w, h) {
         g.impact,
       );
   }
-  if (!swim && !diving)
-    Miette.draw(
-      2 + (t % 7.5),
-      pos
-        .clone()
-        .add(
-          polar(
-            1.97,
-            g.heading - 1.11 + 0.32 * sin(t),
-            1.96 + 0.23 * sin(3 * t),
-          ),
-        ),
-      g.heading + 0.21 * sin(t * 2),
-      6,
-      1,
-      V(0, -80),
-    );
+  directBird(t, pos);
+  reactionHUD(quiet);
   if (stuntFX) stuntFX(run, dt);
   sensations.frame(dt);
   renderer.render(scene, camera);
@@ -16508,6 +17212,7 @@ function gardenScene({ runCamille, runClara, Miette }) {
   window.ready = Promise.all([runCamille.ready, runClara.ready, Miette.ready]);
   const exp = Math.exp;
   const quiet = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const directBird = flightDirector(Miette, quiet);
   scene.fog.color.setHex(0xe4abc7);
   scene.fog.density = 0.014;
   sun.set(0.48, 0.22, -0.88).normalize();
@@ -17138,9 +17843,10 @@ function gardenScene({ runCamille, runClara, Miette }) {
       stone.rotation.y = t;
       stone.material.color.setHex(g.suns & (1 << i) ? 0xffe271 : 0x593277);
     });
-    hunter.visible = !!g.stalker;
-    if (g.stalker) {
-      const u = g.stalker;
+    const u = g.stalker || fleeingHunter();
+    hunter.visible = !!u;
+    if (u) {
+      hunter.scale.setScalar(u.fade ?? 1);
       hunter.position.set(u.x, u.y, u.z);
       hunter.quaternion.setFromUnitVectors(
         V(0, 1),
@@ -17230,11 +17936,17 @@ function gardenScene({ runCamille, runClara, Miette }) {
           else p.addScaledVector(left, lead / 1.46 - 1);
         }
       }
+      sharedPose(p, pos, order === 4, g.heading, 0.99);
       actor.draw(
         s.motion / divisor,
         {
           pos: p,
-          heading: s.heading,
+          heading:
+            s.heading +
+            Math.atan2(sin(g.heading - s.heading), cos(g.heading - s.heading)) *
+              teamReach(),
+          help: teamReach(),
+          toward: order === 4 ? 1 : -1,
           rest: s.rest,
           grasp: s.air ? 0.8 : 0,
           above: s.above,
@@ -17250,22 +17962,8 @@ function gardenScene({ runCamille, runClara, Miette }) {
     }
     draw(runClara, b, second, 2, 0.91);
     draw(runCamille, a, canopy, 4, 1);
-    Miette.draw(
-      2 + (t % 7.5),
-      pos
-        .clone()
-        .add(
-          polar(
-            1.62,
-            g.heading - 1.28 + 0.32 * sin(t),
-            1.86 + 0.25 * sin(3 * t),
-          ),
-        ),
-      g.heading + 0.21 * sin(t * 2),
-      6,
-      1,
-      V(0, -50),
-    );
+    directBird(t, pos);
+    reactionHUD(quiet);
     sensations.frame(dt);
     renderer.render(scene, camera);
   }
@@ -17848,7 +18546,10 @@ function makeSensations() {
       src.start(t + delay);
       src.stop(t + delay + seconds);
     };
-    if (a.sound === "wood") {
+    if (a.sound === "assist") {
+      playNoise(0,.15,370,2100,.44);
+      playNoise(.13,.41,2600,340,.49);
+    } else if (a.sound === "wood") {
       playNoise(0, 0.15, 760, 148, 0.58);
       playNoise(0.17, 0.18, 1550, 180, 0.56);
     } else if (a.sound === "crack") {
@@ -17967,6 +18668,12 @@ el("#tips").textContent =
   "Balaie le décor pour tourner la caméra.";
 if (garden) setupGarden();
 if (free) setupExpedition();
+if (g.team)
+  el("#tips").textContent += garden
+    ? " Un soleil donne un secours ♥."
+    : free && g.finale
+      ? " Une figure réussie donne un secours ♥."
+      : " Deux objectifs donnent un secours ♥.";
 function openMap() {
   if (state === "play") pauseGame();
   const nav = el("nav");

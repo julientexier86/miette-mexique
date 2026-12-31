@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="118">
+    <meta name="miette-build" content="119">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -618,13 +618,42 @@
         #stuntHud{padding:4px 7px;font-size:11px}
         .garden #toast.figure{max-width:45vw;white-space:normal;text-align:center}
       }
+      #lifeline {color:#81ffdd;text-shadow:0 0 7px #25e3bd7a}
+      #response {
+        --call:#ffe28d; --size:clamp(54px,9vmin,78px);
+        position:absolute;left:var(--edge);top:calc(var(--top) + 107px);
+        border-radius:36px 16px 16px 36px;
+        padding:0 14px 0 0;max-width:min(32vw,255px);
+        display:flex;align-items:center;gap:8px;
+        color:white;pointer-events:none;line-height:1.16;
+        background:linear-gradient(115deg,#20375df2,#12162cef);
+        box-shadow:0 4px 16px #0f103650;
+        border:1px solid #fff3;font-size:clamp(13px,1.56vw,16px);
+      }
+      #response[data-who="0"] {--call:#8ce4ff}
+      #response[data-mood="alert"] {background:linear-gradient(110deg,#962b3a,#481b2cf5)}
+      #response[data-mood="save"],#response[data-mood="ready"] {--call:#7bffdb;background:linear-gradient(110deg,#045c60,#082934f5)}
+      #response[data-mood="secret"] {--call:#ffb1f5}
+      #response canvas {position:static;width:var(--size);height:var(--size);flex-shrink:0;
+        margin:-4px 0 -4px -2px;border-radius:100%;
+        border:2px solid var(--call);background:radial-gradient(#ffe49c,#ff9169)}
+      #response[data-who="0"] canvas {background:radial-gradient(#7ddcff,#3076ad)}
+      #response strong {font-weight:850;font-size:.81em;color:var(--call);display:block;letter-spacing:.04em}
+      #response span {display:block;font-weight:780;padding-top:1px}
+      #response div {padding-block:5px}
+      @media(orientation:portrait){
+        #response {max-width:70vw;top:calc(var(--top) + 186px)}
+      }
+      @media(orientation:landscape) and (max-height:430px){
+        #response{--size:47px;font-size:12px;padding-right:10px;gap:6px;top:calc(var(--top) + 118px);max-width:31vw}
+      }
     </style>
   </head>
   <body>
     <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
     <main id="intro">
       <section>
-        <small>Mexique 2027 · Renaissance 3D · V118</small>
+        <small>Mexique 2027 · Renaissance 3D · V119</small>
         <h1>La poursuite<br />de <em>Miette</em></h1>
         <small id="place"></small>
         <strong id="mission">Chargement du voyage…</strong>
@@ -643,7 +672,7 @@
       <canvas id="slip" aria-hidden="true" hidden></canvas>
       <header>
         <div id="status">
-          <div id="split"><span id="sector"></span><strong id="pace"></strong></div>
+          <div id="split"><span><span id="sector"></span> <b id="lifeline" hidden aria-label="Entraide disponible">♥</b></span><strong id="pace"></strong></div>
           <b id="task"></b>
           <div id="meter">
             <span id="score"></span><progress></progress
@@ -661,6 +690,10 @@
       <button id="slide" aria-label="Freiner et déraper" hidden>Glisse</button>
       <div id="stuntHud" hidden><b></b><strong></strong><small></small></div>
       <button id="figure" aria-label="Figure" hidden><span>✦ Figure</span><i hidden></i></button>
+      <div id="response" hidden aria-live="polite">
+        <canvas width="160" height="160" aria-hidden="true"></canvas>
+        <div><strong></strong><span></span></div>
+      </div>
       <div id="toast" hidden></div>
       <div id="mirror" hidden><b></b></div>
       <canvas id="trail" width="360" height="180" aria-hidden="true"></canvas>
@@ -702,7 +735,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=118"></script>
-    <script src="./renaissance.js?v=118" onerror="fault()"></script>
+    <script src="./journey.js?v=119"></script>
+    <script src="./renaissance.js?v=119" onerror="fault()"></script>
   </body>
 </html>
