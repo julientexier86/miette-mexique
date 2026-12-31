@@ -1,0 +1,164 @@
+// This namespace is intentionally outside the classic campaign import / restore set.
+const journey = (() => {
+  const params = new URLSearchParams(location.search);
+  if (["libre", "carnet", "manual", "chapitre"].some((k) => params.has(k)))
+    location.replace("./classique.html" + location.search + location.hash);
+  const name = "miette.renaissance.1";
+  const fresh = () => ({ wins: {}, check: {}, sound: true });
+  let reliable = true;
+  function read() {
+    try {
+      const data = JSON.parse(localStorage.getItem(name) || "null");
+      return data && data.wins && data.check ? data : fresh();
+    } catch {
+      reliable = false;
+      return fresh();
+    }
+  }
+  const data = read();
+  function write(change) {
+    const copy = reliable ? read() : data;
+    change(copy);
+    Object.assign(data, copy);
+    try {
+      localStorage.setItem(name, JSON.stringify(data));
+      reliable = true;
+    } catch {
+      reliable = false;
+    }
+  }
+  // Import access only. Classic medals and a partially completed run stay intact.
+  function classic() {
+    try {
+      const val = (k) => localStorage.getItem("miette-" + k);
+      const mask = Number(val("chapter-one-v1")) || 0;
+      let temple = false;
+      try {
+        temple = JSON.parse(val("chichen-missions-1"))?.done === true;
+      } catch {}
+      const done = (k) => val(k + "-v1") === "done";
+      const progress = [
+        mask & 1 || Number(val("best-500k-v49")) > 0,
+        mask & 2,
+        mask & 4 || temple,
+        done("coba-clairiere"),
+        val("coba-prototype-1") === "done",
+        done("coba-finale") || val("coba-finale-v1") === "legacy",
+        val("tulum-premier-signal") === "done" ||
+          /^[0-3]$/.test(val("tulum-passe-v1")),
+        val("tulum-passe-v1") === "3",
+        done("tulum-finale") || val("tulum-finale-v1") === "legacy",
+        !!val("bacalar-original-v1"),
+        ...[
+          "bacalar-chenaux",
+          "bacalar-fort",
+          "puerto-fanaux",
+          "puerto-jetee",
+          "puerto-vente",
+          "holbox-brume",
+          "holbox-mangrove",
+          "holbox-feu",
+        ].map(done),
+      ];
+      return progress.reduce((r, x, i) => (x ? i + 1 : r), 0);
+    } catch {
+      return 0;
+    }
+  }
+  const unlocked = () =>
+    Math.min(
+      19,
+      1 +
+        Math.max(
+          classic(),
+          0,
+          ...Object.keys(data.wins)
+            .map(Number)
+            .filter((x) => Number.isInteger(x) && x > 0 && x <= 18),
+        ),
+    );
+  const unlocked3D = () =>
+    Math.min(
+      19,
+      1 +
+        Math.max(
+          0,
+          ...Object.keys(data.wins)
+            .map(Number)
+            .filter((x) => Number.isInteger(x) && x > 0 && x <= 18),
+        ),
+    );
+  const suggested =
+    data.last >= 1 && data.last <= unlocked() && Number.isInteger(data.last)
+      ? data.last
+      : unlocked3D();
+  const want = Number(params.get("n")),
+    id = want >= 1 && want <= 19 && Number.isInteger(want) ? want : suggested;
+  const trial = id > unlocked() || params.get("essai") === "1";
+  const saved = trial ? null : data.check[id];
+  function checkpoint(snap) {
+    if (trial || id === 19) return;
+    write((d) => {
+      d.last = id;
+      if (snap) d.check[id] = snap;
+      else delete d.check[id];
+    });
+  }
+  function victory(time) {
+    if (trial || id === 19) return;
+    write((d) => {
+      d.last = id + 1;
+      delete d.check[id];
+      d.wins[id] = Math.min(
+        Number(d.wins[id]) || Infinity,
+        Number(time.toFixed(2)),
+      );
+    });
+  }
+  return {
+    id,
+    data,
+    trial,
+    suggested,
+    saved,
+    checkpoint,
+    victory,
+    unlocked,
+    sound: (on) => write((d) => (d.sound = on)),
+    ok: () => reliable,
+  };
+})();
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  const indicator = document.getElementById("offline");
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data?.build === "107" && e.data.downloaded)
+      indicator.textContent =
+        "Hors ligne · " + e.data.downloaded + " / " + e.data.total;
+  });
+  function verify() {
+    const worker = navigator.serviceWorker.controller;
+    if (!worker) return;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = ({ data }) => {
+      channel.port1.close();
+      indicator.textContent =
+        data.build === "107" && data.complete
+          ? "Jeu disponible hors ligne"
+          : "Installation hors ligne en cours";
+    };
+    worker.postMessage("offline-status", [channel.port2]);
+  }
+  navigator.serviceWorker.addEventListener("controllerchange", verify);
+  navigator.serviceWorker
+    .register("./sw.js", { updateViaCache: "none" })
+    .then(verify)
+    .catch(() => (indicator.textContent = "Hors ligne indisponible"));
+}
+function fault() {
+  const error = document.getElementById("fault");
+  error.hidden = false;
+  document.getElementById("intro").hidden = true;
+}
+window.addEventListener("error", fault);
+window.addEventListener("unhandledrejection", fault);
+document.querySelector("canvas").addEventListener("webglcontextlost", fault);

@@ -1,142 +1,534 @@
 <!doctype html>
-<html lang="fr"><head>
-<meta charset="utf-8"><meta name="miette-build" content="100"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#201a32"><meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Miette">
-<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.png"><link rel="apple-touch-icon" href="./icon.png">
-<title>La poursuite de Miette — Mexique 2027</title>
-<meta name="description" content="De Valladolid à Holbox, accompagne Camille et Clara sur les traces de Miette. Six chapitres, 18 niveaux et un épilogue à jouer sur mobile ou au clavier.">
-<link rel="stylesheet" href="./style.css?v=100"></head>
-<body><main id="app">
-<canvas id="scene" width="960" height="540" aria-label="Les toits de Valladolid"></canvas>
-<div id="vignette" aria-hidden="true"></div>
-<header id="top">
-<div id="runinfo" hidden><div class="brand"><strong id="placeName">VALLADOLID</strong> <span> / </span> <b id="leg">01</b></div><div class="meter" role="progressbar" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progress"></i></div><div id="templeGuide" hidden><span id="templeObjective"></span><button id="templeBook" type="button" aria-label="Ouvrir le carnet de Chichén Itzá">Carnet</button></div><div class="roof-hud"><div id="roofLives" role="status" hidden><span aria-hidden="true">♥</span> <b id="roofLifeCount">10 / 10 vies</b></div><div id="roofRings" hidden><span aria-hidden="true">◎</span> <b id="roofRingCount">0 / 8 anneaux</b></div></div>
-<div id="readouts"><div id="mission" hidden aria-live="polite"></div><aside id="secretToast" role="status" aria-live="polite" hidden></aside><aside id="storyCue" hidden role="status" aria-live="polite" aria-atomic="true"><i id="storySeal" aria-hidden="true"></i><div><strong id="storySpeaker"></strong><p id="storyLine"></p></div></aside></div>
-</div>
-<div class="tools"><button id="quality" class="icon quality" type="button" aria-label="Qualité graphique">Auto · HD</button><button id="mute" class="icon" aria-label="Activer le son" title="Activer les ambiances sonores" aria-pressed="false">♪</button><button id="full" class="icon" aria-label="Plein écran" title="Plein écran" aria-pressed="false">⛶</button><button id="camera" class="icon" aria-label="Recentrer la caméra" title="Recentrer la caméra" hidden>◎</button><button id="pause" class="icon" aria-label="Pause" title="Pause" hidden><span class="bars" aria-hidden="true"></span></button></div>
-</header>
-<canvas id="chichenMap" width="154" height="112" role="img" aria-label="Plan de Chichén Itzá. Le cercle doré indique ta prochaine étape et le point blanc ta position." hidden></canvas>
-<div id="stamps" hidden>◇ <b id="stampcount">0 / 500 000 pts</b></div>
-<aside id="cinemaCue" hidden role="status" aria-live="polite" aria-atomic="true"><strong id="cinemaSpeaker"></strong><p id="cinemaLine"></p></aside>
-<section id="prologue" hidden aria-label="Cinématique d’introduction">
- <div class="prologue-quote" role="status" aria-live="polite" aria-atomic="true"><strong id="prologueSpeaker"></strong><p id="prologueLine"></p></div>
- <p id="prologueVoiceStatus" class="prologue-note" hidden role="status"></p>
- <div class="prologue-actions"><span class="prologue-meter" aria-hidden="true"><i id="prologueProgress"></i></span><button id="prologueVoice" class="prologue-tool" type="button" aria-pressed="true" aria-label="Voix du prologue">Voix</button><button id="prologuePause" class="prologue-tool" type="button">Pause</button><button id="prologueSkip" class="primary" type="button">Passer l’intro</button></div>
-</section>
-<div id="touch" hidden aria-label="Commandes de jeu">
- <div id="analog" class="pad" hidden><div id="stick" role="group" aria-label="Joystick de déplacement"><i class="stick-knob"></i></div></div>
- <div id="auto" class="pad"><button data-key="brake"><b class="bars" aria-hidden="true"></b><span>FREINER</span></button></div>
- <div id="manual" class="pad" hidden><button data-key="left" aria-label="Aller à gauche"><b>‹</b></button><button data-key="right" aria-label="Aller à droite"><b>›</b></button></div>
- <div class="pad action-pad"><button id="act" data-key="act" hidden><b>B</b><span id="actLabel">AGIR</span></button><button data-key="jump"><b class="jump-arrow">↑</b><b class="jump-a">A</b><span id="jumpLabel">SAUTER</span></button></div>
-</div>
-<section id="menu" class="overlay home" aria-label="Choisir le personnage">
-<div class="intro"><p class="eyebrow">MEXIQUE 2027 · CARNET DE VOYAGE</p><h1>La poursuite<br>de <em>Miette</em></h1>
-<p class="intro-note">Six étapes à travers le Yucatán, sur les traces de la pie mécanique.</p>
-<div class="depart"><button id="continueAdventure" class="continue-adventure" type="button"><strong id="continueHeading">Continuer l’aventure</strong><small id="continueLevel">Les Toits de Valladolid</small></button>
-<button id="chapterJournalEntry" type="button"><svg aria-hidden="true" viewBox="0 0 32 32" width="30" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7l9-4 10 4 9-4v22l-9 4-10-4-9 4zM11 3v22m10-18v22"/></svg><span>Carte du Mexique<small>Carnet des explorateurs</small></span></button></div>
-<div class="picks"><button data-hero="0"><img src="camille-visage.webp" alt=""><span><small>JOUER</small>Camille</span></button><button data-hero="1"><img src="clara-visage.webp" alt=""><span><small>JOUER</small>Clara</span></button></div>
-<div class="home-actions"><button type="button" class="text-btn" id="parkourHome">Parkour · Valladolid</button><button id="prologueReplay" class="text-btn" type="button">Voir le prologue</button><button id="mode" class="text-btn" aria-pressed="false">Course automatique · changer</button></div>
-<details class="old-route"><summary>Raccourcis du parcours</summary><nav class="chapter-route" aria-label="Progression du chapitre 1">
-  <div class="chapter-route-heading"><span>LE PARCOURS</span><span id="campaignProgress">0 / 3 étapes terminées</span></div>
-  <div class="chapter-route-steps">
-    <div class="chapter-stop is-origin"><span aria-hidden="true">01</span><span><strong>Valladolid</strong><small id="roofStatus">POINT DE DÉPART</small></span></div>
-    <button id="zaciEntry" class="chapter-stop" type="button" disabled data-locked="true"><span aria-hidden="true">02</span><span><strong>Cénote Zací</strong><small id="zaciStatus">VERROUILLÉ</small></span></button>
-    <button id="chichenEntry" class="chapter-stop" type="button" disabled data-locked="true"><span aria-hidden="true">03</span><span><strong>Chichén Itzá</strong><small id="chichenStatus">VERROUILLÉ</small></span></button>
-  </div>
-  <button id="cobaEntry" class="chapter-stop chapter-next" type="button" disabled data-locked="true"><span aria-hidden="true">◇</span><span><strong>Cobá</strong><small id="cobaStatus">VERROUILLÉ</small></span><span class="chapter-next-note">Chapitre 2</span></button>
-  <button id="tulumEntry" class="chapter-stop chapter-next" type="button" disabled data-locked="true"><span aria-hidden="true">◇</span><span><strong>Tulum</strong><small id="tulumStatus">TERMINER COBÁ</small></span><span class="chapter-next-note">Chapitre 3</span></button>
-  <button id="bacalarEntry" class="chapter-stop chapter-next" type="button" disabled data-locked="true"><span aria-hidden="true">◇</span><span><strong>Bacalar</strong><small id="bacalarStatus">TERMINER TULUM</small></span><span class="chapter-next-note">Chapitre 4</span></button>
-</nav></details>
-<p id="campaignNotice" role="status" hidden></p>
-</div>
-<div class="home-caption"><i></i> VALLADOLID <span>YUCATÁN, MEXIQUE</span></div>
-</section>
-<section id="cobaHome" class="overlay coba-cover" aria-labelledby="cobaTitle" hidden>
- <div class="coba-cover-mat" aria-hidden="true"></div>
- <div class="coba-cover-copy">
-  <button id="cobaBack" class="coba-return" type="button"><span aria-hidden="true">‹</span> Retour au chapitre 1</button>
-  <p class="coba-kicker"><span aria-hidden="true"></span> LA POURSUITE DE MIETTE <b>CHAPITRE II</b></p>
-  <h1 id="cobaTitle" tabindex="-1">Cobá <span>La carte impossible</span></h1>
-  <p class="coba-hook">À Cobá, une carte du Collectionneur réécrit les chemins de la jungle. Choisis ta piste à vélo et retrouve deux repères. Si tu retombes sur la même pierre, observe Miette. Elle a peut-être vu un passage que la carte ne montre pas.</p>
-  <div class="picks coba-picks" role="group" aria-label="Choisir le personnage à Cobá">
-   <button id="cobaCamille" type="button"><img src="camille-visage.webp" alt=""><span><small>PARTIR AVEC</small>Camille</span></button>
-   <button id="cobaClara" type="button"><img src="clara-visage.webp" alt=""><span><small>PARTIR AVEC</small>Clara</span></button>
-  </div>
-  <p class="coba-controls"><span>Joystick</span> Rouler <kbd>A</kbd> Sauter <kbd>B</kbd> Observer</p>
-  <p class="coba-keyboard">Clavier · flèches, espace et E</p>
- </div>
- <div class="coba-art-credit" aria-hidden="true"><i></i><span>NOHOCH MUL <small>AU-DELÀ DE LA CANOPÉE</small></span></div>
-</section>
-<section id="chapterJournal" class="overlay chapter-journal" aria-labelledby="journalTitle" hidden>
- <div class="journal-content">
-  <div class="atlas-bar"><button id="journalBack" class="text-btn" type="button">‹ Accueil</button>
-  <button id="logbook" type="button">Bilan <span id="mapCount"></span> ↓</button><button id="audioCheck" class="text-btn" type="button" aria-label="Tester le son">♫ <span>Tester le </span>son</button>
-  <a hidden id="exitTrial" href="./" aria-label="Quitter l’essai">Quitter<span> l’essai</span></a>
-  </div>
-  <p hidden id="audioReport" role="status" aria-live="polite"></p>
-  <div class="atlas">
-  <nav class="journal-navigation" aria-label="Carte du Mexique · Péninsule du Yucatán">
-   <svg viewBox="0 0 320 264" preserveAspectRatio="none" aria-hidden="true">
-    <defs>
-     <pattern id="waves" width="32" height="19" patternUnits="userSpaceOnUse"><path d="M0 6q8-5 16 0t16 0" fill="none" stroke="#90eedb" opacity=".17"/></pattern>
-     <pattern id="grove" width="38" height="28" patternUnits="userSpaceOnUse"><path d="M3 9l4-6 4 6m5 13 3-5 3 5m5-12 2-4 3 4" stroke="#416e51" opacity=".33" fill="none" stroke-width="2"/></pattern>
-     <linearGradient id="forest" x2=".6" y2="1"><stop stop-color="#f8d993"/><stop offset=".55" stop-color="#b5ca83"/><stop offset="1" stop-color="#659c70"/></linearGradient>
-     <path id="coast" d="M-5 134Q19 131 25 99T56 60L113 47 141 49 151 44 179 51 203 44 211 54 237 55 252 63 244 79 238 78 231 102 217 124 201 161 187 179 193 186 172 193 182 198 174 214 159 210 166 232 145 241 140 229 125 239 122 267H-5Z"/>
-    </defs>
-    <path fill="url(#waves)" d="M0 0h320v264H0z"/>
-    <use href="#coast" stroke="#60d9c0" stroke-width="14" opacity=".4"/>
-    <use href="#coast" stroke="#fbe8ab" stroke-width="4" fill="url(#forest)"/>
-    <use href="#coast" fill="url(#grove)"/>
-    <path d="M182 43l25-9 11 1-19 6zm58 82 10-12-5 20-10 5z" fill="#eed79d"/>
-    <path d="M108 74Q117 91 145 129L196 172Q145 185 114 225Q213 208 232 95L204 32" fill="none" stroke="#853a2a" stroke-dasharray="4 4" stroke-width="2.6"/>
-    <g transform="translate(277 213)" stroke="#ffdfa2" fill="none"><circle r="16"/><path d="M0-23 5-5 21 0 5 5 0 23-5 5-21 0-5-5Z"/><path d="M0-23V0L-5-5Z M0 23V0L5 5Z" fill="#ffdfa2"/><text y="-27" stroke="none" fill="#ffdfa2" text-anchor="middle" font-size="11">N</text></g>
-    <text x="16" y="24" fill="#ffedc1" font-size="13" letter-spacing="3">MEXIQUE</text>
-    <text x="13" y="157" fill="#284c3b" font-size="12" font-family="Georgia" letter-spacing="2">YUCATÁN</text>
-   </svg>
-   <button type="button" data-journal-chapter style="--x:33.75%;--y:28.03%"><b>1</b><span>Yucatán</span></button>
-   <button type="button" data-journal-chapter style="--x:45.312%;--y:48.86%"><b>2</b><span>Cobá</span></button>
-   <button type="button" data-journal-chapter style="--x:61.250%;--y:65.152%"><b>3</b><span>Tulum</span></button>
-   <button type="button" data-journal-chapter style="--x:35.625%;--y:85.227%"><b>4</b><span>Bacalar</span></button>
-   <button type="button" data-journal-chapter style="--x:72.500%;--y:36%"><b>5</b><span>Puerto Morelos</span></button>
-   <button type="button" data-journal-chapter style="--x:63.750%;--y:12%"><b>6</b><span>Holbox</span></button>
-</nav>
-
-  <div class="stops"><p id="journalChapterNumber" class="eyebrow"></p>
-  <h1 id="journalTitle" tabindex="-1"></h1>
-
-  <ol class="journal-levels">
-   <li><button type="button" data-journal-level><span><strong></strong><small class="journal-detail"></small><small class="journal-achievement"></small></span><small class="journal-status"></small></button></li>
-   <li><button type="button" data-journal-level><span><strong></strong><small class="journal-detail"></small><small class="journal-achievement"></small></span><small class="journal-status"></small></button></li>
-   <li><button type="button" data-journal-level><span><strong></strong><small class="journal-detail"></small><small class="journal-achievement"></small></span><small class="journal-status"></small></button></li>
-  </ol>
-  <div class="scenes"><button id="journalEpilogue" class="text-btn" type="button" hidden>Jouer l’épilogue</button><div class="replays"><button id="arrivalReplay" hidden></button><button id="arrivalExtra" hidden></button></div></div>
-  </div></div>
-  <div class="log-pages" tabindex="-1">
-  <section class="flightAlbum" aria-labelledby="featherTitle">
-   <h3 id="featherTitle">Les plumes de Miette <span id="featherCount"></span></h3>
-   <div id="feathers"></div><p id="featherHint"></p>
-  </section>
-  <a id="islandFree" href="./?libre=1&amp;chapitre=6">Holbox · Les ailes de lumière <span>Kayak libre　›</span></a>
-  <a id="reefFree" href="./?libre=1&amp;chapitre=5">Puerto Morelos · La manta <span>Plongée libre　›</span></a>
-  <a id="lagoonFree" href="./?libre=1&amp;chapitre=4">Bacalar · Les rapides <span>Course libre　›</span></a>
-  <button type="button" id="parkourFree">Valladolid · Le vol des clochers <span>Parkour　›</span></button>
-  <button type="button" id="surfFree">Tulum · La vague de Miette <span>Surf libre　›</span></button>
-  <button type="button" id="raceCoba">Cobá · Dévaler la jungle à vélo <span>Course libre　›</span></button>
-  <div class="journal-overview" aria-label="Progression globale"><div class="journal-overview-head"><strong>Mon carnet de voyage</strong><span id="journalTotal">0 / 18 niveaux</span></div><div class="journal-meter"><i id="journalProgress"></i></div><div class="journal-stats"><span><b id="journalGold">0 / 18</b> médailles d’or</span><span><b id="journalSecrets">0 / 42</b> découvertes</span><span><b id="journalCards">0 / 6</b> cartes</span></div></div>
-  <button type="button" class="text-btn" id="backMap">↑ Revenir à la carte</button>
-  <p id="journalPitch"></p>
-  <ol id="objectives"></ol>
-  <details id="journalDiscoveries" class="journal-collection"><summary>Découvertes du chapitre <span id="journalDiscoveryCount"></span></summary><p id="journalSeal"></p><ul id="journalDiscoveryList"></ul></details>
-  <details class="journal-collection journal-postcards"><summary>Album des cartes postales <span id="journalCardCount"></span></summary><div id="journalCardAlbum"></div></details>
-  <div class="journal-backup"><p id="offlineReport" role="status">Préparation du jeu hors ligne…</p><button hidden id="offlineRetry" class="text-btn" type="button">Réessayer le téléchargement</button><button id="exportAdventure" class="text-btn" type="button">Exporter ma sauvegarde</button><button id="importAdventure" class="text-btn" type="button">Restaurer une sauvegarde</button><input id="adventureFile" type="file" accept=".json,application/json" hidden><p id="backupStatus" role="status" hidden></p></div>
- </div></div>
-</section>
-<section id="modal" class="overlay dialog" hidden><div class="card">
-<canvas id="duoWin" width="320" height="294" aria-hidden="true" hidden></canvas>
-<p id="panelLabel" class="eyebrow"></p><h2 id="panelTitle"></h2><p id="panelText"></p>
-<div class="card-actions"><button id="primary" class="primary"></button><button id="parkourWin" hidden class="text-btn" type="button">Par les tyroliennes　›</button><button id="surfTulum" class="text-btn" type="button" hidden>Surfer à Tulum　›</button><button id="secondary" class="text-btn"></button><button id="roofChoiceBack" class="text-btn" type="button" hidden>Annuler</button><button id="templeFinal" type="button" class="text-btn" hidden>Aller à la finale</button><button id="cobaNext" type="button" class="text-btn" hidden>Continuer vers Cobá · chapitre 2</button><button id="tulumNext" type="button" class="text-btn" hidden>Partir pour Tulum</button><button id="bacalarNext" type="button" class="text-btn" hidden>Partir pour Bacalar</button><button id="bacalarContinue" type="button" class="text-btn" hidden>Continuer vers les Chenaux</button><button id="chapterFinaleNext" type="button" class="text-btn" hidden></button><button id="reefNext" type="button" class="text-btn" hidden>Continuer vers Puerto Morelos</button></div>
-</div></section>
-<p id="saveNotice" role="status" hidden>La sauvegarde est indisponible. Ta progression est conservée pendant cette session.</p>
-<div id="rotate" hidden>Passe en paysage pour voir plus loin.</div>
-<section id="arrival" hidden role="dialog" aria-modal="true" aria-label="Scène du chapitre"><canvas width="960" height="540" aria-hidden="true"></canvas><div class="arrival-caption"><strong></strong><span></span></div><button type="button">Passer ›</button></section></main><script src="./arrival.js?v=100" defer></script><script src="./soundscape.js?v=100" defer></script><script src="./game.js?v=100" defer></script><script src="./ines.js?v=100" defer></script><script src="./zaci.js?v=100" defer></script><script src="./chichen.js?v=100" defer></script><script src="./chapter-finales.js?v=100" defer></script><script src="./coba.js?v=100" defer></script><script src="./tulum.js?v=100" defer></script><script src="./bacalar.js?v=100" defer></script><script src="./bacalar-trail.js?v=100" defer></script><script src="./reef.js?v=100" defer></script><script src="./puerto-finale.js?v=100" defer></script><script src="./holbox.js?v=100" defer></script><script src="./epilogue.js?v=100" defer></script><script src="./prologue.js?v=100" defer></script><script src="./journal.js?v=100" defer></script></body></html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="miette-build" content="107">
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#072b35" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Miette" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon.png" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <title>La poursuite de Miette · Mexique 2027</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      :root {
+        --ink: #092832;
+        --cream: #fff7d9;
+        --gold: #ffda76;
+        --aqua: #82ffde;
+        --edge: max(
+          18px,
+          env(safe-area-inset-left),
+          env(safe-area-inset-right)
+        );
+        --bottom: max(15px, env(safe-area-inset-bottom));
+        --top: max(14px, env(safe-area-inset-top));
+      }
+      body {
+        margin: 0;
+        color: var(--cream);
+        background: var(--ink) url(cover.webp) center/cover no-repeat;
+        font: 600 16px system-ui;
+        height: 100dvh;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        overscroll-behavior: none;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      canvas,
+      main,
+      aside {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+      canvas {
+        cursor: grab;
+      }
+      button,
+      a {
+        font: inherit;
+        text-decoration: none;
+        color: inherit;
+        cursor: pointer;
+        touch-action: manipulation;
+        min-height: 44px;
+        background: #082932d9;
+        border: 1px solid #fff4;
+        border-radius: 26px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 11px 18px;
+        font-size: 15px;
+        white-space: nowrap;
+      }
+      button:active,
+      a:active,
+      .down {
+        transform: scale(0.94);
+        filter: brightness(1.35);
+      }
+      button:disabled {
+        opacity: 0.68;
+      }
+      .main {
+        border: 0;
+        background: linear-gradient(108deg, #ffe9a7, #ffc34b);
+        color: #132d31;
+        font-weight: 800;
+        box-shadow: 0 6px 25px #03172140;
+      }
+      main,
+      aside {
+        display: flex;
+        align-items: center;
+        padding: var(--top) max(6vw, var(--edge)) var(--bottom);
+        background: linear-gradient(
+          90deg,
+          #021d29f7,
+          #051f2ee6 23%,
+          #051f2e5e 60%,
+          transparent 93%
+        );
+        pointer-events: none;
+      }
+      main section,
+      aside section {
+        width: min(440px, 51vw);
+        max-height: 100%;
+        overflow: auto;
+        pointer-events: auto;
+        touch-action: pan-y;
+        padding-block: 4px;
+      }
+      small,
+      .tag {
+        font-size: 12px;
+        letter-spacing: 0.15em;
+        text-transform: uppercase;
+        font-weight: 750;
+        color: var(--gold);
+      }
+      h1,
+      h2 {
+        font:
+          700 clamp(38px, 5.25vw, 77px)/0.99 Georgia,
+          serif;
+        letter-spacing: -0.04em;
+        margin: 12px 0 24px;
+        text-wrap: balance;
+      }
+      em {
+        color: var(--gold);
+      }
+      h2 {
+        font-size: clamp(28px, 3.8vw, 48px);
+      }
+      p {
+        font-size: clamp(14px, 1.35vw, 18px);
+        font-weight: 500;
+        line-height: 1.45;
+        margin: 10px 0 18px;
+        text-wrap: pretty;
+      }
+      #mission {
+        font: 700 clamp(21px, 2vw, 29px)/1.07 Georgia;
+        display: block;
+        margin: 6px 0;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      #tips,
+      #storage,
+      #offline {
+        font-size: 13px;
+        font-weight: 500;
+        color: #e3f7f6;
+        line-height: 1.4;
+        margin: 13px 0;
+      }
+      #storage {
+        color: #ffd785;
+      }
+      #classic {
+        padding: 9px 0;
+        background: none;
+        border: none;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        font-size: 13px;
+      }
+      #game {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        touch-action: none;
+      }
+      #game button,
+      #stick {
+        pointer-events: auto;
+        touch-action: none;
+      }
+      header {
+        position: absolute;
+        inset: var(--top) var(--edge) auto;
+        display: flex;
+        align-items: start;
+        gap: 9px;
+      }
+      #status {
+        border-radius: 18px;
+        background: #052837e8;
+        padding: 9px 15px;
+        max-width: min(430px, 65vw);
+        box-shadow: 0 2px 14px #0002;
+      }
+      #task {
+        font-size: clamp(13px, 1.6vw, 18px);
+        display: block;
+        margin-bottom: 4px;
+      }
+      #meter {
+        display: flex;
+        align-items: center;
+        color: var(--aqua);
+        gap: 10px;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      progress {
+        accent-color: var(--gold);
+        height: 7px;
+        min-width: 50px;
+        flex: 1;
+      }
+      #timer {
+        margin-left: auto;
+        background: #062636db;
+        border-radius: 22px;
+        padding: 12px;
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+      }
+      .round {
+        width: 44px;
+        padding: 0;
+        font-size: 21px;
+      }
+      #stick {
+        width: clamp(113px, 21vmin, 166px);
+        aspect-ratio: 1;
+        position: absolute;
+        bottom: var(--bottom);
+        left: var(--edge);
+        background: radial-gradient(#10374488, #133747a8);
+        border: 2px solid #fff9;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        box-shadow: inset 0 0 12px #00202b77;
+      }
+      #stick:before {
+        content: "▲";
+        position: absolute;
+        top: 3%;
+        font-size: 14px;
+      }
+      #knob {
+        background: #ffefd6ed;
+        box-shadow: 0 5px 12px #09283288;
+        border-radius: 50%;
+        width: 43%;
+        aspect-ratio: 1;
+      }
+      #pad {
+        position: absolute;
+        bottom: var(--bottom);
+        right: var(--edge);
+        display: flex;
+        gap: 13px;
+        align-items: end;
+      }
+      #pad button {
+        width: clamp(74px, 14vmin, 107px);
+        aspect-ratio: 1;
+        border: 2px solid #fffc;
+        border-radius: 50%;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 25px;
+        font-weight: 900;
+        color: #082832;
+        padding: 0;
+        box-shadow: 0 5px 14px #0004;
+      }
+      #pad span {
+        font-size: 12px;
+        font-weight: 750;
+      }
+      #a {
+        background: #ffdb78ed;
+      }
+      #b {
+        background: #80eddff5;
+        margin-bottom: 28px;
+      }
+      #pad button.lit {
+        outline: 4px solid white;
+        outline-offset: 3px;
+      }
+      #toast {
+        position: absolute;
+        top: calc(var(--top) + 77px);
+        left: 50%;
+        transform: translateX(-50%);
+        border-radius: 23px;
+        background: #062632e6;
+        color: #ffdf89;
+        padding: 7px 16px;
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      dialog {
+        background: #092831fa;
+        color: var(--cream);
+        border: 1px solid #ffe4a969;
+        border-radius: 21px;
+        width: min(994px, 95vw);
+        max-height: 91dvh;
+        padding: 24px;
+        overscroll-behavior: contain;
+      }
+      dialog::backdrop {
+        background: #00131bc9;
+      }
+      dialog h2 {
+        font-size: 29px;
+        margin: 6px 0 13px;
+      }
+      dialog p {
+        font-size: 14px;
+      }
+      #close {
+        float: right;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(275px, 100%), 1fr));
+        gap: 15px;
+      }
+      nav a {
+        white-space: normal;
+        display: flex;
+        align-items: center;
+        justify-content: start;
+        padding: 9px 4px;
+        gap: 8px;
+        font-size: 14px;
+        border: 0;
+        border-bottom: 1px solid #fff2;
+        border-radius: 0;
+        text-align: left;
+      }
+      nav a:hover,
+      nav a[aria-current] {
+        background: #194954;
+      }
+      nav a b {
+        color: var(--gold);
+      }
+      nav a i {
+        margin-left: auto;
+        font: 500 12px system-ui;
+        color: var(--aqua);
+      }
+      #fault {
+        position: fixed;
+        inset: 0;
+        background: #062532;
+        display: grid;
+        place-content: center;
+        z-index: 9;
+        padding: 20px;
+      }
+      @media (max-height: 520px) {
+        :root {
+          --top: max(6px, env(safe-area-inset-top));
+          --bottom: max(6px, env(safe-area-inset-bottom));
+        }
+        h1 {
+          font-size: 32px;
+          margin: 5px 0 10px;
+        }
+        p {
+          font-size: 14px;
+          margin: 7px 0 10px;
+        }
+        main,
+        aside {
+          padding-inline: max(4vw, var(--edge));
+        }
+        main section,
+        aside section {
+          width: 57vw;
+        }
+        #tips,
+        #storage {
+          font-size: 12px;
+          margin: 8px 0;
+        }
+        #classic {
+          min-height: 27px;
+          padding: 0;
+        }
+        #mission {
+          font-size: 20px;
+        }
+        button,
+        a {
+          font-size: 14px;
+          padding: 8px 14px;
+        }
+        #status {
+          padding: 7px 12px;
+        }
+        #toast {
+          top: calc(var(--top) + 60px);
+        }
+      }
+      @media (max-width: 620px) and (orientation: portrait) {
+        main,
+        aside {
+          align-items: end;
+          background: linear-gradient(
+            0deg,
+            #021e29 0%,
+            #041e2bcc 43%,
+            transparent 88%
+          );
+        }
+        main section,
+        aside section {
+          width: 100%;
+        }
+        h1 {
+          font-size: 36px;
+          margin: 5px 0 16px;
+        }
+        header {
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+        #status {
+          order: 2;
+          width: 100%;
+          max-width: 100%;
+        }
+        #timer {
+          margin: 0 auto 0 0;
+        }
+        #toast {
+          top: calc(var(--top) + 110px);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
+    <main id="intro">
+      <section>
+        <small>Mexique 2027 · Renaissance 3D</small>
+        <h1>La poursuite<br />de <em>Miette</em></h1>
+        <small id="place"></small>
+        <strong id="mission">Chargement du voyage…</strong>
+        <p id="story"></p>
+        <div class="actions">
+          <button id="start" class="main" disabled>Chargement…</button
+          ><button class="map">Parcours</button
+          ><button class="audio round" aria-label="Musique">♫</button>
+        </div>
+        <div id="tips"></div>
+        <div id="storage" hidden></div>
+        <a id="classic" href="./classique.html">Version classique</a>
+      </section>
+    </main>
+    <div id="game" hidden>
+      <header>
+        <div id="status">
+          <b id="task"></b>
+          <div id="meter">
+            <span id="score"></span><progress></progress
+            ><span id="distance"></span>
+          </div>
+        </div>
+        <b id="timer"></b
+        ><button class="round" id="resetCam" aria-label="Recentrer la caméra">
+          ◎</button
+        ><button id="pause" class="round" aria-label="Pause">Ⅱ</button>
+      </header>
+      <div id="toast" hidden></div>
+      <div id="stick" role="group" aria-label="Joystick"><i id="knob"></i></div>
+      <div id="pad">
+        <button id="b">B<span></span></button
+        ><button id="a">A<span></span></button>
+      </div>
+    </div>
+    <aside id="panel" hidden>
+      <section>
+        <small id="label"></small>
+        <h2 id="heading"></h2>
+        <p id="result"></p>
+        <div class="actions">
+          <button id="go" class="main"></button
+          ><button id="again">Depuis le départ</button
+          ><button class="map">Parcours</button
+          ><button class="audio round" aria-label="Musique">♫</button>
+        </div>
+      </section>
+    </aside>
+    <dialog>
+      <button id="close">Fermer</button>
+      <h2>Le voyage</h2>
+      <p id="record"></p>
+      <nav></nav>
+      <div id="offline">Connexion à la carte…</div>
+      <a href="./classique.html">Version classique</a>
+    </dialog>
+    <div id="fault" hidden>
+      <h2>Le voyage 3D s’est interrompu</h2>
+      <p>
+        Recharge la scène ou ouvre la version classique. Ta progression est
+        conservée sur cet appareil si le stockage est autorisé.
+      </p>
+      <div class="actions">
+        <button onclick="location.reload()">Réessayer</button
+        ><a href="./classique.html">Version classique</a>
+      </div>
+    </div>
+    <script src="./journey.js?v=107"></script>
+    <script src="./renaissance.js?v=107" onerror="fault()"></script>
+  </body>
+</html>
