@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="107">
+    <meta name="miette-build" content="108">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -205,6 +205,9 @@
         max-width: min(430px, 65vw);
         box-shadow: 0 2px 14px #0002;
       }
+      #split {display:flex;justify-content:space-between;align-items:baseline;color:#ffdd91;gap:12px;font-size:12px;margin-bottom:3px}
+      #pace {font-weight:900;color:#a6f6ed;font-variant-numeric:tabular-nums;white-space:nowrap; font-size:14px}
+      #pace.fast {color:#ffd05c;text-shadow:0 0 9px #ffa50090}
       #task {
         font-size: clamp(13px, 1.6vw, 18px);
         display: block;
@@ -416,7 +419,7 @@
           padding: 7px 12px;
         }
         #toast {
-          top: calc(var(--top) + 60px);
+          top: calc(var(--top) + 84px);
         }
       }
       @media (max-width: 620px) and (orientation: portrait) {
@@ -451,7 +454,7 @@
           margin: 0 auto 0 0;
         }
         #toast {
-          top: calc(var(--top) + 110px);
+          top: calc(var(--top) + 139px);
         }
       }
     </style>
@@ -478,6 +481,7 @@
     <div id="game" hidden>
       <header>
         <div id="status">
+          <div id="split"><span id="sector"></span><strong id="pace"></strong></div>
           <b id="task"></b>
           <div id="meter">
             <span id="score"></span><progress></progress
@@ -528,7 +532,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=107"></script>
-    <script src="./renaissance.js?v=107" onerror="fault()"></script>
+    <script src="./journey.js?v=108"></script>
+    <script src="./renaissance.js?v=108" onerror="fault()"></script>
   </body>
 </html>
