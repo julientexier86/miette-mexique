@@ -3,13 +3,21 @@ const journey = (() => {
   const params = new URLSearchParams(location.search);
   if (["libre", "carnet", "manual", "chapitre"].some((k) => params.has(k)))
     location.replace("./classique.html" + location.search + location.hash);
-  const name = "miette.renaissance.3";
+  const name = "miette.renaissance.4";
   const fresh = () => ({ wins: {}, check: {}, sound: true });
   let reliable = true;
   function read() {
     try {
       const data = JSON.parse(localStorage.getItem(name) || "null");
       if (data?.wins && data.check) return data;
+      // Same checkpoint indices. Keep V110 records in their original slot only.
+      const last = JSON.parse(
+        localStorage.getItem("miette.renaissance.3") || "null",
+      );
+      if (last?.wins && last.check) {
+        for (const n of Object.keys(last.wins)) last.wins[n] = 0;
+        return last;
+      }
       const prior = JSON.parse(
         localStorage.getItem("miette.renaissance.2") || "null",
       );
@@ -153,7 +161,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   let request = 0,
     attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build !== "110" || confirmed) return;
+    if (e.data?.build !== "111" || confirmed) return;
     if (e.data.assetError)
       indicator.textContent =
         "Installation interrompue · Rouvre le jeu en ligne";
@@ -175,9 +183,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       if (token !== request || worker !== navigator.serviceWorker.controller)
         return;
       clearTimeout(retry);
-      confirmed = data.build === "110" && data.complete ? worker : null;
+      confirmed = data.build === "111" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "110" && data.complete
+        data.build === "111" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };
