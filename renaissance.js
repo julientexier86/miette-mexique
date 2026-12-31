@@ -1585,6 +1585,404 @@ function createRun(n, resume) {
 if (typeof module !== "undefined") module.exports = createRun;
 
 ;
+// The same events drive collisions, the minimap, sound and the 3D meshes.
+// No timers outside the fixed simulation step. A reload always starts on solid ground.
+function createPerils(g, thrill) {
+  const { hypot, min, max, abs, round, exp, sin, cos, PI } = Math;
+  const n = g.n,
+    sky = n === 5,
+    roof = n === 1,
+    sea = g.sea,
+    span = g.size;
+  const type = sky
+    ? "leaf"
+    : g.docks || roof
+      ? "bridge"
+      : sea
+        ? "wave"
+        : "fall";
+  const profile = [
+    ["Aigle d’obsidienne", "eagle", 1.14, 0.36, 1.58, 0],
+    ["Jaguar de jade", "cat", 1.05, 0.44, 1.73, 3],
+    ["Requin des brisants", "shark", 1.26, 0.39, 1.86, -4],
+    ["Caïman du fort", "croc", 1.18, 0.48, 1.99, 0],
+    ["Raie électrique", "ray", 1.29, 0.43, 2.38, 4.7],
+    ["Serpent des brumes", "snake", 1.31, 0.53, 1.74, 2.45],
+  ][Math.floor((n - 1) / 3)];
+  const [name, animal, warning, strike, radius, bend] = profile;
+  const e = (g.peril = {
+    type,
+    name,
+    animal,
+    warning,
+    strike,
+    radius,
+    bend,
+    bridges: [],
+    rocks: [],
+    wave: null,
+    warningText: "",
+    serial: 0,
+    passes: 0,
+    collapses: 0,
+    wait: 0.42,
+    conflict: false,
+    delay: 0,
+    brace: 0,
+    broken: false,
+  });
+  // A frozen strike centreline shared by collisions, the painted warning and the radar.
+  e.point = (h, d, w = 0) => {
+    const q = d / h.aimDist;
+    const shift =
+      e.bend * h.side * sin(PI * q * (e.animal === "snake" ? 3 : 1)) + w;
+    return {
+      x: h.sx + h.dx * d + h.dz * shift,
+      z: h.sz + h.dz * d - h.dx * shift,
+    };
+  };
+  if (n === 2) {
+    e.animal = "snake";
+    e.name = "Serpent du cénote";
+    e.bend = 1.5;
+  }
+  if (sky) e.name = "Croque-Soleil";
+  if (type === "bridge") {
+    for (let i = -5; i <= 5; i++)
+      for (let j = -5; j < 5; j++)
+        for (const alongX of [true, false]) {
+          if (
+            (i * 3 + j + n + (alongX ? 1 : 0)) % 4 !== 0 &&
+            !(i === 0 && abs(j) <= 2)
+          )
+            continue;
+          const a = i * span,
+            b = (j + 0.5) * span,
+            x = alongX ? b : a,
+            z = alongX ? a : b;
+          const y1 = g.ground(x - (alongX ? 2 : 0), z - (alongX ? 0 : 2));
+          const y2 = g.ground(x + (alongX ? 2 : 0), z + (alongX ? 0 : 2));
+          e.bridges.push({
+            x,
+            z,
+            alongX,
+            y1,
+            y2,
+            half: roof ? 1.235 : 2.18,
+            width: roof ? 1.62 : 2.54,
+            time: -1,
+            sign: 1,
+          });
+        }
+  }
+  function bridgeAt(x, z) {
+    return e.bridges.find(
+      (p) =>
+        abs(x - p.x) <= (p.alongX ? p.half : p.width) &&
+        abs(z - p.z) <= (p.alongX ? p.width : p.half),
+    );
+  }
+  function part(p, x, z) {
+    return max(
+      0,
+      min(7, Math.floor(4 + (4 * (p.alongX ? x - p.x : z - p.z)) / p.half)),
+    );
+  }
+  function drop(p, j) {
+    return p.time < 0 ? -1 : p.time - 0.5 - 0.048 * (p.sign === 1 ? j : 7 - j);
+  }
+  e.bridgeAt = bridgeAt;
+  e.drop = drop;
+  function bridgeStep(dt) {
+    e.broken = false;
+    for (const p of e.bridges) {
+      let u = p.alongX ? g.x - p.x : g.z - p.z,
+        side = p.alongX ? g.z - p.z : g.x - p.x;
+      const near = abs(side) < p.width + 0.4 && abs(u) < p.half + 1.93;
+      if (p.time < 0 && near && !g.fly && g.velocity > 0.3) {
+        p.sign = u < 0 ? 1 : -1;
+        p.time = 0;
+        thrill.event("wood");
+      }
+      if (p.time < 0) continue;
+      const old = p.time;
+      p.time += dt;
+      if (old < 0.5 && p.time >= 0.5) {
+        e.collapses++;
+        thrill.event("crack");
+      }
+      if (p.time > 5.6) p.time = -1;
+      if (!near || p.time < 0) continue;
+      if (p.time < 0.92)
+        e.warningText =
+          n === 14 ? "Ponton fragile · Fonce !" : "Le pont cède · Saute !";
+      else
+        e.warningText =
+          n === 14 ? "Passage coupé · Contourne !" : "Vide · Saute !";
+      if (abs(u) <= p.half && drop(p, part(p, g.x, g.z)) >= 0) e.broken = true;
+    }
+  }
+  function leafStep(dt) {
+    for (const p of g.islands) {
+      if (
+        !["brise", "lune", "swing1", "swing-1", "pont1", "pont-1"].includes(
+          p.name,
+        )
+      )
+        continue;
+      if (g.ground === p && p.crack == null) {
+        p.crack = 0;
+        thrill.event("wood");
+      }
+      if (p.crack == null) continue;
+      p.crack += dt;
+      if (p.crack < 0.91 && p === g.ground)
+        e.warningText = "La feuille se déchire · Saute !";
+      if (p.crack >= 0.91 && !p.gone) {
+        p.gone = true;
+        e.collapses++;
+        thrill.event("crack");
+        if (g.ground === p) {
+          g.ground = null;
+          g.coyote = 0.12;
+          g.vy = -2;
+        }
+      }
+      if (p.gone) p.y -= min(34, 20 * (p.crack - 0.91) ** 2);
+      if (p.crack > 4.65) {
+        p.gone = false;
+        p.crack = null;
+      }
+    }
+  }
+  function pause(delay) {
+    e.rocks.length = 0;
+    e.wave = null;
+    e.wait = delay;
+    e.brace = 0;
+    e.warningText = "";
+    e.conflict = false;
+    e.broken = false;
+  }
+  function reset() {
+    pause(g.time > 0 ? 7.8 : 0.42);
+    for (const p of e.bridges) p.time = -1;
+    if (sky)
+      for (const p of g.islands) {
+        p.gone = false;
+        p.crack = null;
+      }
+  }
+  // Freeze the threatened footprint when the cliff starts breaking.
+  function startFall(dx, dz) {
+    const lead = g.dive ? 1.88 : 1.55;
+    const travel = max(9, g.velocity * lead);
+    const cx = g.x + dx * travel,
+      cz = g.z + dz * travel;
+    const masonry = n === 12 || n === 18,
+      crates = n === 15;
+    const side = e.serial % 2 ? 1 : -1;
+    let j = 0;
+    for (const [across, forward, r] of [
+      [0, 0, 1.68],
+      [4.4, 1.6, 1.48],
+      [-4.7, 3.8, 1.31],
+      [8, -1, 1.17],
+      [-1.4, 7, 1.2],
+    ]) {
+      const x = cx + dx * forward + dz * side * across,
+        z = cz + dz * forward - dx * side * across;
+      if (
+        max(abs(x), abs(z)) > g.span - 1 ||
+        [...g.targets, ...g.doors, ...g.lanes, g.exit].some(
+          (q) => hypot(q.x - x, q.z - z) < g.radius + 1.84,
+        )
+      )
+        continue;
+      const floor = g.ground(x, z),
+        cy = g.dive ? g.y : floor;
+      e.rocks.push({
+        x,
+        z,
+        px: x,
+        pz: z,
+        py: cy + 14,
+        r,
+        cy,
+        dx: dz * side,
+        dz: -dx * side,
+        time: -lead - j * 0.13,
+        spin: 0,
+        masonry,
+        crates,
+        hit: false,
+      });
+      j++;
+    }
+    if (!e.rocks.length) return false;
+    thrill.event("rumble");
+    return true;
+  }
+  function fallStep(dt) {
+    let warning = false;
+    for (const rock of e.rocks) {
+      const p = rock,
+        t = (p.time += dt);
+      const roll = max(0, t),
+        span = t < 0 ? min(1, -t / 1.49) : 0;
+      const travel = span * 6 - roll * (p.crates ? 1.3 : 3.3);
+      p.px = p.x + p.dx * travel;
+      p.pz = p.z + p.dz * travel;
+      p.spin += dt * (p.crates ? 1.7 : 3.85);
+      const floor = g.ground(p.px, p.pz);
+      const y = g.dive ? p.cy - p.r : floor;
+      p.py =
+        t < 0
+          ? y + p.r + 16 * span * (2 - span)
+          : max(
+              floor + p.r,
+              y +
+                p.r +
+                (g.dive ? -7 * roll : 1.7 * abs(sin(t * 6)) * exp(-1.9 * t)),
+            );
+      if (t >= 0 && !p.hit) {
+        p.hit = true;
+        if (hypot(p.px - g.x, p.pz - g.z) < 18) {
+          g.drive.shock = 0.56;
+          thrill.event("rock");
+        }
+      }
+      if (t < 0) warning = true;
+      if (t > 1.82) p.py -= 12 * (t - 1.82);
+    }
+    if (warning)
+      e.warningText =
+        n === 15
+          ? "Caisses · Évite les cercles !"
+          : g.dive
+            ? "Chute de blocs · Écarte-toi !"
+            : "Éboulement · Sors des cercles !";
+    if (e.rocks.every((p) => p.time > 2.42)) e.rocks.length = 0;
+  }
+  function startWave(dx, dz) {
+    const speed = n === 10 ? 13.5 : n === 17 ? 10 : 12;
+    const length = 19 + g.velocity * 1.52;
+    const strength =
+      n === 7 || n === 8 ? 10.3 : n === 16 ? 9.8 : n === 10 ? 8.7 : 7.6;
+    e.wave = {
+      x: g.x + dx * length,
+      z: g.z + dz * length,
+      dx,
+      dz,
+      time: 0,
+      speed,
+      height: 0,
+      strength,
+      reach: 0,
+      cleared: false,
+    };
+    thrill.event("swell");
+  }
+  // The same cross-section is evaluated in the water vertex shader.
+  function water(x, z) {
+    const w = e.wave;
+    if (!w) return 0;
+    const u = (x - w.x) * w.dx + (z - w.z) * w.dz,
+      v = (x - w.x) * w.dz - (z - w.z) * w.dx;
+    return w.height * exp(-((u / (u < 0 ? 5.7 : 9.2)) ** 2) - (v / 25) ** 4);
+  }
+  function waveStep(dt, u) {
+    const w = e.wave;
+    w.time += dt;
+    w.x -= w.dx * w.speed * dt;
+    w.z -= w.dz * w.speed * dt;
+    w.height = w.strength * min(1, w.time * 1.52, max(0, 4.8 - w.time));
+    const range = (w.x - g.x) * w.dx + (w.z - g.z) * w.dz;
+    const side = abs((w.x - g.x) * w.dz - (w.z - g.z) * w.dx);
+    w.reach = range / max(1, w.speed + g.vx * w.dx + g.vz * w.dz);
+    if (u.A && range > -0.55 && range < 20) e.brace = 0.57;
+    if (!w.cleared && range > 0 && side < 25) {
+      e.warningText =
+        w.reach < 0.58
+          ? "A · Franchis la crête !"
+          : "Vague géante · A sur la crête";
+    }
+    if (w.time > 4.8 || range < -32) e.wave = null;
+  }
+  function start(dt, u) {
+    e.warningText = "";
+    e.brace = max(0, e.brace - dt);
+    if (sky) {
+      leafStep(dt);
+      return;
+    }
+    if (type === "bridge") {
+      bridgeStep(dt);
+      return;
+    }
+    e.wait -= dt;
+    if (
+      !g.fly &&
+      !e.wave &&
+      !e.rocks.length &&
+      !g.chaser &&
+      e.wait <= 0 &&
+      g.velocity > g.pace * 0.58 &&
+      !g.holding &&
+      (!g.near || g.dist(g, g.near) > g.radius + 6) &&
+      g.dist(g, g.exit) > 11
+    ) {
+      const dx = g.vx / g.velocity,
+        dz = g.vz / g.velocity;
+      if (sea || startFall(dx, dz)) {
+        if (sea) startWave(dx, dz);
+        e.serial++;
+        e.wait = 10.6 + (n % 3);
+      } else e.wait = 0.52;
+    }
+    if (e.wave) waveStep(dt, u);
+    if (e.rocks.length) fallStep(dt);
+    e.conflict = !!(
+      (e.wave && !e.wave.cleared) ||
+      e.rocks.some((p) => p.time < 0.26)
+    );
+  }
+  function contact(miss, jump) {
+    if (g.fly || g.status !== "play") return false;
+    for (const p of e.rocks) {
+      if (p.time < -0.18 || p.time > 1.88 || g.dash) continue;
+      if (
+        hypot(g.x - p.px, g.y + (g.dive ? 0 : 0.73) - p.py, g.z - p.pz) <
+        p.r + 0.51
+      ) {
+        miss(n === 15 ? "Sous les caisses !" : "Sous les blocs !");
+        return true;
+      }
+    }
+    const w = e.wave;
+    if (!w || w.cleared) return false;
+    const range = (w.x - g.x) * w.dx + (w.z - g.z) * w.dz;
+    if (range > 0.32) return false;
+    w.cleared = true;
+    e.warningText = "";
+    if (water(g.x, g.z) < 3.15) return false;
+    if (!e.brace && g.jump < 0.55 && !g.dash && !g.drive.turbo && !g.ride) {
+      miss("Emporté par la vague !");
+      return true;
+    }
+    if (!g.jump) jump(12.4);
+    g.boost = 1.14;
+    g.drive.shock = 0.39;
+    g.shield = max(g.shield, 1.05);
+    e.passes++;
+    thrill.win("Crête franchie !");
+    return false;
+  }
+  return { start, reset, pause, contact, water, bridgeAt, part, drop };
+}
+if (typeof module !== "undefined") module.exports = createPerils;
+
+;
 // Common to the open maps and the sky garden. All durations use the simulation clock.
 function createThrill(g) {
   const { hypot, min, max, sin, cos, exp } = Math;
@@ -1723,12 +2121,13 @@ function createThrill(g) {
       win("Frôlé !");
     }
   }
-  // The guardian acquires a lead, then commits to a straight charge. During the
-  // warning and the attack there is no tracking. The painted corridor is exact.
+  // The warning fixes the strike trajectory. Never track a target after the tell.
   function hunt(dt, pace, distance, fail) {
+    const e = g.peril;
     let h = g.chaser;
     if (!h) {
       if (
+        e.conflict ||
         g.escape ||
         a.since < (a.turbo ? 1.34 : 3.1) ||
         g.velocity < pace * 0.74 ||
@@ -1738,8 +2137,9 @@ function createThrill(g) {
         return;
       const side = (g.i + g.n + g.falls) % 2 ? 1 : -1;
       h = g.chaser = {
-        x: g.x - 8 * sin(g.heading) + side * 10 * cos(g.heading),
-        z: g.z - 8 * cos(g.heading) - side * 10 * sin(g.heading),
+        side,
+        x: g.x + (g.vx * 9 + side * 10 * g.vz) / g.velocity,
+        z: g.z + (g.vz * 9 - side * 10 * g.vx) / g.velocity,
         y: g.y,
         t: 0,
         mode: "track",
@@ -1751,44 +2151,85 @@ function createThrill(g) {
       safe = g.shield > 0 || g.jump > 1.73 || g.climb > 1.6;
     const zone = g.near && distance(g.near, g) < g.radius + 1;
     if (h.mode === "track") {
-      const speed = pace * (0.93 + 0.18 * sin(3 * h.t)) + 0.31 * max(0, d - 8);
-      const f = min(1, (dt * speed) / max(0.01, d));
-      h.x += (g.x - h.x) * f;
-      h.z += (g.z - h.z) * f;
-      if (h.t > 0.78 && !zone && d > 4.7 && d < 25) {
-        const lead = 1.53;
+      const speed =
+        pace *
+          (e.animal === "eagle"
+            ? 1.09
+            : e.animal === "cat"
+              ? 1.03 + 0.47 * sin(h.t * 12)
+              : e.animal === "shark"
+                ? 0.78 + h.t * 0.42
+                : e.animal === "croc"
+                  ? 0.86 + 0.46 * max(0, sin(h.t * 6))
+                  : e.animal === "ray"
+                    ? 0.79
+                    : 0.98 + 0.21 * cos(h.t * 7)) +
+        0.31 * max(0, d - 8);
+      // Run alongside first, then commit to the telegraphed lane.
+      const flank = min(1, max(0, (1.4 - h.t) * 2)),
+        dx = sin(g.heading),
+        dz = cos(g.heading);
+      const ox = g.x + (dx * 5 + dz * h.side * 6.2) * flank - h.x;
+      const oz = g.z + (dz * 5 - dx * h.side * 6.2) * flank - h.z;
+      const f = min(
+        1,
+        (dt * (speed + 0.38 * g.velocity * flank)) / max(0.01, hypot(ox, oz)),
+      );
+      h.x += ox * f;
+      h.z += oz * f;
+      if (
+        h.t >
+          (e.animal === "shark" ? 1.13 : e.animal === "croc" ? 0.67 : 0.84) &&
+        !zone &&
+        d > 4.7 &&
+        d < 29
+      ) {
+        const lead = e.warning + e.strike;
         const tx = g.x + g.vx * lead,
           tz = g.z + g.vz * lead;
         const length = hypot(tx - h.x, tz - h.z);
         if (length > 4) {
           h.mode = "aim";
-          h.time = 1.12;
+          h.time = e.warning;
           h.sx = h.x;
           h.sz = h.z;
           h.dx = (tx - h.x) / length;
           h.dz = (tz - h.z) / length;
+          h.aimDist = length;
           h.length = length + 7;
-          h.velocity = length / 0.41;
+          h.travel = 0;
+          h.runUp = 0.59 * length;
+          h.velocity = (length - h.runUp) / e.strike;
           h.closest = Infinity;
           event("warn");
         }
       }
-      if (d < 1.78 && !safe) return fail("Rattrapé !");
+      // Let a player finish a stationary task after reaching shelter before lock-on.
+      if (zone && d < 4.7) {
+        g.chaser = null;
+        return;
+      }
+      if (d < 1.78 && !safe) return fail(e.name + " !");
       if (h.t > 6.8 || d > g.size * 3) g.chaser = null;
     } else if (h.mode === "aim") {
       h.time -= dt;
+      h.travel = h.runUp * min(1, 1 - h.time / e.warning);
+      const p = e.point(h, h.travel);
+      h.x = p.x;
+      h.z = p.z;
       if (h.time <= 0) {
         h.mode = "fire";
         h.time = 0;
-        h.travel = 0;
+        h.travel = h.runUp;
         event("strike");
       }
     } else {
       h.travel = min(h.length, h.travel + h.velocity * dt);
-      h.x = h.sx + h.dx * h.travel;
-      h.z = h.sz + h.dz * h.travel;
+      const p = e.point(h, h.travel);
+      h.x = p.x;
+      h.z = p.z;
       h.closest = min(h.closest, distance(h, g));
-      if (!safe && distance(h, g) < 1.86) return fail("Charge du gardien !");
+      if (!safe && distance(h, g) < e.radius) return fail(e.name + " !");
       if (h.travel >= h.length) {
         if (h.closest < 6) win("Esquive !", true);
         g.chaser = null;
@@ -1967,6 +2408,9 @@ function createGarden(saved) {
       ? createThrill
       : require("./adrenaline.js")
   )(g);
+  const perils = (
+    typeof createPerils === "function" ? createPerils : require("./perils.js")
+  )(g, thrill);
   function snapshot() {
     return {
       garden: 1,
@@ -2004,6 +2448,7 @@ function createGarden(saved) {
     g.stalker = null;
     g.warps++;
     thrill.reset();
+    perils.reset();
   }
   place(byName[at]);
   function miss(reason) {
@@ -2066,7 +2511,8 @@ function createGarden(saved) {
     const oldY = g.y;
     g.time += dt;
     pose(g.time);
-    if (oldGround) {
+    perils.start(dt, u);
+    if (oldGround && !oldGround.gone) {
       g.x += oldGround.x - oldX;
       g.z += oldGround.z - oldZ;
       g.y = oldGround.y;
@@ -2156,6 +2602,7 @@ function createGarden(saved) {
       // One-way platforms. Test the crossing against both heights of a moving deck.
       if (g.vy <= 0) {
         for (const p of islands) {
+          if (p.gone) continue;
           if (hypot(g.x - p.x, g.z - p.z) > p.r + 0.08 || g.y > p.y) continue;
           const before = p.motion
             ? p.oy +
@@ -2659,6 +3106,10 @@ function createExpedition(n, save) {
     return abs(x - size * round(x / size));
   }
   function onDeck(x, z) {
+    if (rooftops || docks) {
+      const p = perils.bridgeAt(x, z);
+      if (p) return perils.drop(p, perils.part(p, x, z)) < 0;
+    }
     if (rooftops) return max(edge(x), edge(z)) <= size * 0.405;
     if (docks)
       return min(edge(x), edge(z)) < 2.55 || max(edge(x), edge(z)) <= 4.32;
@@ -2673,11 +3124,20 @@ function createExpedition(n, save) {
     );
   }
   function level(x, z, t) {
+    if (rooftops) {
+      const p = perils.bridgeAt(x, z);
+      if (p)
+        return (
+          p.y1 +
+          (p.y2 - p.y1) * (0.5 + (p.alongX ? x - p.x : z - p.z) / (p.half * 2))
+        );
+    }
     if (!sea) return ground(x, z);
     const a = phase(x, z, t),
       crest = (0.5 + 0.5 * cos(a)) ** 4;
     return (
       ground(x, z) +
+      perils.water(x, z) +
       0.12 * sin(0.51 * x + 0.22 * z - 2 * t) +
       0.06 * sin(0.64 * z + 2.35 * t) +
       (surf ? 3.75 : n === 16 ? 1.79 : n === 10 ? 0.95 : 0.45) * crest
@@ -2792,6 +3252,9 @@ function createExpedition(n, save) {
       ? createThrill
       : require("./adrenaline.js")
   )(g);
+  const perils = (
+    typeof createPerils === "function" ? createPerils : require("./perils.js")
+  )(g, thrill);
   function snapshot() {
     const { i, anchor, time, done, secrets, cuts, falls, hero, peak, seen } = g;
     return {
@@ -2817,6 +3280,7 @@ function createExpedition(n, save) {
     g.i++;
   }
   function home() {
+    perils.reset();
     const p = targets[g.anchor] || { x: 0, z: 0, y: 0 };
     g.x = p.x;
     g.z = p.z;
@@ -2858,10 +3322,13 @@ function createExpedition(n, save) {
     }
   }
   updateHazards();
+  let retries = 0;
   function miss(msg) {
     home();
     thrill.hit();
-    g.escape = 8.5;
+    // After a repeat fall, give the next crossing a little more room.
+    g.escape = 8.5 + min(3, retries++) * 4;
+    g.peril.wait = g.escape - 0.7;
     g.cool = g.daze = 0;
     g.falls++;
     say(msg + " · Reprise", 1.75);
@@ -2873,6 +3340,7 @@ function createExpedition(n, save) {
       jump(7.5);
       g.jump = 5.1;
     }
+    retries = 0;
     g.done |= q.bit;
     g.anchor = q.i;
     g.breath = 32;
@@ -2897,6 +3365,7 @@ function createExpedition(n, save) {
     g.edgeTime = 0;
   }
   function launch(lane, secret) {
+    perils.pause(4.5);
     const b = lane.to,
       from = { x: g.x, z: g.z, y: g.y };
 
@@ -2914,7 +3383,7 @@ function createExpedition(n, save) {
         (secret ? 5.2 : dive ? 3.2 : n === 1 ? 10 : 17) + distance * 0.035,
     };
     g.chaser = null;
-    g.escape = 0;
+    g.escape = max(g.escape, duration + 1.5);
     g.charge = 0;
     g.shield = duration + 0.65;
     g.row = 0;
@@ -3133,6 +3602,7 @@ function createExpedition(n, save) {
     const x = ((u.x || 0) * c - (u.y || 0) * s) / len,
       z = (-(u.x || 0) * s - (u.y || 0) * c) / len,
       force = hypot(x, z);
+    perils.start(dt, u);
     updateHazards();
     g.near = targets
       .filter((q) => !(q.bit & g.done))
@@ -3350,7 +3820,13 @@ function createExpedition(n, save) {
       g.above = g.jump + g.climb;
       g.y = base + g.above - 12 * g.edgeTime * g.edgeTime;
       if (g.edgeTime > (n === 14 ? 0.38 : 0.175))
-        return miss(rooftops ? "Entre les toits" : "À l’eau !");
+        return miss(
+          g.peril.broken
+            ? "Pont effondré !"
+            : rooftops
+              ? "Entre les toits"
+              : "À l’eau !",
+        );
     }
     for (const h of hazards) {
       const d = hypot(h.x - g.x, h.z - g.z, h.y - g.y - (dive ? 0 : 0.58)),
@@ -3359,6 +3835,7 @@ function createExpedition(n, save) {
         return miss(n === 17 ? "Pris dans les racines" : "Collision");
       thrill.skim(h, d, r, g.velocity > pace * 0.73);
     }
+    if (perils.contact(miss, jump)) return;
     interaction(q, u, dt);
     if (g.climb && (!q || dist(g, q) >= radius)) {
       g.jump = g.climb;
@@ -8013,17 +8490,18 @@ function groundMesh() {
         }
       } else if (dock) {
         for (let j = -6; j <= 6; j++)
-          box(
-            x,
-            -0.29,
-            z + j,
-            5.08,
-            0.29,
-            0.962,
-            pick([0xd79446, 0xca844b, 0xf3b772]),
-          );
+          if (!g.peril.bridgeAt(x, z + j))
+            box(
+              x,
+              -0.29,
+              z + j,
+              5.08,
+              0.29,
+              0.962,
+              pick([0xd79446, 0xca844b, 0xf3b772]),
+            );
         for (let j = -6; j <= 6; j++)
-          if (abs(j) > 2)
+          if (abs(j) > 2 && !g.peril.bridgeAt(x + j, z))
             box(
               x + j,
               -0.28,
@@ -8098,6 +8576,8 @@ if (waves) {
     side: T.DoubleSide,
     uniforms: {
       time: { value: 0 },
+      crestDir: { value: new T.Vector4() },
+      swell: { value: 0 },
       lagoon: {
         value: C(
           night ? 0x122651 : id === 11 ? 0x11dbc2 : surf ? 0x04b9bc : 0x1c98b8,
@@ -8106,15 +8586,20 @@ if (waves) {
       deep: { value: C(night ? 0x0b102b : surf ? 0x004c67 : 0x083b63) },
       foam: { value: C(night ? 0x27edff : 0xf8ffe1) },
     },
-    vertexShader: `varying vec3 wp;varying float peak;uniform float time;
+    vertexShader: `uniform vec4 crestDir;uniform float swell;varying float wall;varying vec3 wp;varying float peak;uniform float time;
  void main(){
   vec3 p=position;float x=p.x,z=p.z;
   float a=${surf ? ".268" : ".235"}*z+${id === 8 ? ".154" : ".055"}*x+.6*sin(.078*x)-time*${surf ? "1.93" : "1.55"};
   peak=pow(.5+.5*cos(a),4.);
   p.y=${dock ? "-1.42" : id === 10 ? "-8.5*tanh((z-18.)/6.)-8.5" : "0."}+.12*sin(.51*x+.22*z-2.*time)+.06*sin(.64*z+2.35*time)+peak*${surf ? "3.75" : id === 16 ? "1.79" : id === 10 ? ".95" : ".45"};
+  vec2 rel=p.xz-crestDir.xy;
+  float u=dot(rel,crestDir.zw),v=dot(rel,vec2(crestDir.w,-crestDir.z))/25.;
+  float a0=u/(u<0.?5.7:9.2);
+  wall=swell*exp(-a0*a0-v*v*v*v);
+  p.y+=wall;
   wp=p;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
  }`,
-    fragmentShader: `varying vec3 wp;varying float peak; uniform float time;uniform vec3 lagoon,deep,foam;
+    fragmentShader: `varying float wall;varying vec3 wp;varying float peak; uniform float time;uniform vec3 lagoon,deep,foam;
  void main(){
   vec2 p=wp.xz; float x=p.x,z=p.y,t=time;
   float streak=.19*sin(z*5.+t+x)+.13*cos(z*11.-t*3.+sin(x*3.))+.11*sin(8.*x+3.*z+t);
@@ -8125,6 +8610,9 @@ if (waves) {
   vec3 col=mix(deep,lagoon,clamp(.19+.52*q+.2*streak+.51*peak+.36*n.z,0.,1.));
   float white=smoothstep(.86,1.15,peak+.65*streak${id === 10 ? "+.85*exp(-abs(z-18.)*.14)" : ""});
   col=mix(col,foam,white*.86)+foam*(.07*pow(abs(sin(streak*6.+x)),9.)+.52*pow(max(0.,light),30.)+1.7*pow(max(0.,light),183.));
+  float froth=smoothstep(4.8,8.35,wall+1.6*streak+peak*.72);
+  col=mix(col,lagoon+vec3(.02,.23,.21),smoothstep(.2,5.,wall)*(.51+streak));
+  col+=foam*(froth*(.78+streak)+.36*smoothstep(2.,6.,wall)*pow(abs(cos(wp.y*3.+x+t+streak)),7.));
   float fog=1.-exp(-.000075*dot(cameraPosition-wp,cameraPosition-wp));
   gl_FragColor=vec4(mix(col,vec3(${night ? ".022,.041,.14" : ".43,.73,.81"}),fog*.91),1.);
   #include <colorspace_fragment>
@@ -8401,18 +8889,6 @@ function atanHeading(a, b) {
 }
 const guardian = new T.Group();
 scenery.add(guardian);
-ell(guardian, night ? 0x132f52 : 0x724361, 0, 0, 0, 1.85, 1.72, 1.8);
-for (let d of [-1, 1]) {
-  ell(guardian, 0xffdf58, d * 0.54, 0.5, 1.45, 0.42, 0.45, 0.29);
-  ell(guardian, 0x511638, d * 0.54, 0.52, 1.68, 0.22, 0.28, 0.16);
-}
-for (let j = 0; j < 13; j++)
-  link(
-    guardian,
-    0xf04736,
-    0.38,
-    0.02,
-  )(polar(1.3, (tau * j) / 13), polar(2.65, (tau * j) / 13));
 
 ;
 // The skyline and structures framing the clearings give each district its own bearings.
@@ -8728,6 +9204,597 @@ if (night || id === 14) {
 }
 
 ;
+// Dynamic terrain stays in world space even when the camera is facing backwards.
+// Reuse the pools across retries. Read g anew after a restart.
+if (g.peril.bridges.length) {
+  const pCount = g.peril.bridges.length;
+  const beams = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshStandardMaterial({ flatShading: true }),
+    pCount * 16,
+  );
+  beams.frustumCulled = false;
+  scenery.add(beams);
+  const obj = new T.Object3D(),
+    col = C(0xffffff);
+  let idx;
+  function beam(x, y, z, w, h, d, yaw, pitch, roll, tint) {
+    obj.position.set(x, y, z);
+    obj.rotation.set(pitch, yaw, roll, "YXZ");
+    obj.scale.set(w, h, d);
+    obj.updateMatrix();
+    beams.setMatrixAt(idx, obj.matrix);
+    beams.setColorAt(idx++, col.setHex(tint));
+  }
+  decor.push((t) => {
+    idx = 0;
+    for (const p of g.peril.bridges) {
+      if (abs(p.x - g.x) > 57 || abs(p.z - g.z) > 57) continue;
+      const { x, z, half, width, y1, y2, alongX } = p;
+      const yaw = alongX ? PI * 0.5 : 0;
+      for (let j = 0; j < 8; j++) {
+        const q = (j + 0.5) / 8,
+          u = (2 * q - 1) * half;
+        const s = g.peril.drop(p, j),
+          k = max(0, s);
+        if (k > 0.87) continue;
+        const alarm = p.time >= 0;
+        const shake = !quiet && alarm ? 0.049 * sin(63 * t + j) : 0;
+        beam(
+          x + (alongX ? u : 0),
+          mix(y1, y2, q) - 0.139 + shake - 16 * k * k,
+          z + (alongX ? 0 : u),
+          width * 2,
+          0.26,
+          half * 0.243,
+          yaw,
+          -Math.atan2(y2 - y1, 2 * half) + k * p.sign * 3.4,
+          shake + k * sin(j * 9) * 4,
+          alarm
+            ? s > -0.24
+              ? 0xff4924
+              : 0xff9a27
+            : [0xac6233, 0xe68c42, 0xe6a45e, 0xb86a38][j % 4],
+        );
+      }
+      for (const i of [-1, 1])
+        for (const w of [-1, 1]) {
+          const u = i * (half + 0.08),
+            v = w * width,
+            y = i < 0 ? y1 : y2;
+          const a = x + (alongX ? u : v),
+            b = z + (alongX ? v : u);
+          beam(a, y + 0.06, b, 0.18, 1.42, 0.18, yaw, 0, 0, 0x743c29);
+          beam(
+            a,
+            y + 0.61,
+            b,
+            0.21,
+            0.27,
+            0.21,
+            yaw,
+            0,
+            0,
+            p.time >= 0 ? 0xff3729 : 0xffdc4f,
+          );
+        }
+    }
+    beams.count = idx;
+    beams.instanceMatrix.needsUpdate = true;
+    if (beams.instanceColor) beams.instanceColor.needsUpdate = true;
+  });
+}
+if (g.peril.type === "fall") {
+  const crate = id === 15,
+    wall = id === 12 || id === 18;
+  const jobs = Array.from({ length: 5 }, (_, i) => {
+    const rock = new T.Group();
+    scenery.add(rock);
+    if (crate || wall) {
+      plank(rock, crate ? 0xd77526 : 0xbf8e63, 0, 0, 0, 1.69, 1.59, 1.69);
+      for (const s of [-1, 1]) {
+        plank(
+          rock,
+          crate ? 0x693227 : 0xf9cb79,
+          0,
+          s * 0.58,
+          0,
+          1.76,
+          0.18,
+          1.76,
+        );
+        if (crate)
+          plank(rock, 0xffcb71, 0, 0, s * 0.872, 2.1, 0.15, 0.07).rotation.z =
+            s * 0.74;
+      }
+    } else {
+      mesh(rock, new T.DodecahedronGeometry(1.09), reef ? 0x235165 : 0x735145);
+      for (let j = 0; j < 6; j++) {
+        const a = (j * PI) / 3;
+        const slab = mesh(
+          rock,
+          new T.IcosahedronGeometry(0.58),
+          [0xe0b476, 0xb56b3d, 0x946951, 0x51384b][(i + j) % 4],
+        );
+        slab.position.set(0.66 * cos(a), 0.34 * sin(a * 2), 0.66 * sin(a));
+        slab.rotation.x = a;
+      }
+    }
+    const rings = [0xff3420, 0xffdf62].map((c) => {
+      const m = new T.Mesh(
+        new T.RingGeometry(0.8, 1, 40),
+        new T.MeshBasicMaterial({
+          color: c,
+          side: T.DoubleSide,
+          transparent: true,
+          opacity: 0.91,
+        }),
+      );
+      scenery.add(m);
+      m.rotation.x = -PI / 2;
+      return m;
+    });
+    const bits = new T.InstancedMesh(
+      new T.IcosahedronGeometry(0.3),
+      new T.MeshStandardMaterial({ color: crate ? 0xffb640 : 0xe6bd85 }),
+      14,
+    );
+    scenery.add(bits);
+    bits.frustumCulled = false;
+    return { rock, rings, bits };
+  });
+  const chip = new T.Object3D();
+  decor.push((t) =>
+    jobs.forEach(({ rock, rings, bits }, i) => {
+      const p = g.peril.rocks[i];
+      rock.visible = !!p;
+      bits.visible = !!p && p.time >= 0 && p.time < 0.78;
+      for (const ring of rings) ring.visible = !!p && p.time < 0;
+      if (!p) return;
+      rock.position.set(p.px, p.py, p.pz);
+      rock.rotation.set(p.spin * p.dz, i * 1.7 + p.spin * 0.41, -p.spin * p.dx);
+      rock.scale.setScalar(p.r);
+      if (p.time < 0) {
+        rings.forEach((m, j) => {
+          m.position.set(p.x, p.cy + (reef ? -0.49 : 0.17) + 0.04 * j, p.z);
+          m.scale.setScalar((p.r + 0.51) * (j ? cl(-p.time / 1.65) : 1));
+          if (!reef) {
+            const sx = terrain(p.x + 0.5, p.z) - terrain(p.x - 0.5, p.z),
+              sz = terrain(p.x, p.z + 0.5) - terrain(p.x, p.z - 0.5);
+            m.quaternion.setFromUnitVectors(
+              V(0, 0, 1),
+              V(-sx, 1, -sz).normalize(),
+            );
+          }
+        });
+      } else if (bits.visible) {
+        const u = p.time;
+        for (let j = 0; j < 14; j++) {
+          const a = j * 2.4 + i,
+            spread = 1.1 + u * (3 + (j % 5));
+          chip.position.set(
+            p.x + spread * cos(a),
+            p.cy + 0.4 + (5 + (j % 6)) * u - 12 * u * u,
+            p.z + spread * sin(a),
+          );
+          chip.rotation.set(j + u * 5, -a, u * 7);
+          chip.scale.setScalar((1 - u) * (0.5 + (j % 4) * 0.3));
+          chip.updateMatrix();
+          bits.setMatrixAt(j, chip.matrix);
+        }
+        bits.instanceMatrix.needsUpdate = true;
+      }
+    }),
+  );
+}
+if (g.sea) {
+  // The breaking lip and fine spray ride the same section as the boat.
+  const steps = 96,
+    rows = 7,
+    geo = new T.BufferGeometry(),
+    indices = [];
+  const vtx = new T.BufferAttribute(
+    new Float32Array((steps + 1) * rows * 3),
+    3,
+  );
+  geo.setAttribute("position", vtx);
+  for (let i = 0; i < steps; i++)
+    for (let j = 1; j < rows; j++) {
+      const k = i * rows + j;
+      indices.push(k - 1, k, k + rows, k + rows, k + rows - 1, k - 1);
+    }
+  geo.setIndex(indices);
+  const curl = new T.Mesh(
+    geo,
+    new T.ShaderMaterial({
+      side: T.DoubleSide,
+      vertexShader: `varying vec3 wp;void main(){wp=position;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
+      fragmentShader: `varying vec3 wp;void main(){
+      vec3 n=normalize(cross(dFdx(wp),dFdy(wp)));
+      float fleck=.5+.24*sin(wp.x*7.+wp.z*9.)+.26*cos(wp.x*12.-wp.z*19.+wp.y*2.);
+      gl_FragColor=vec4(mix(vec3(.015,.39,.56),vec3(.92,1.,1.),clamp(.27+.67*abs(n.y)+.41*fleck,0.,1.)),1.);
+      #include <colorspace_fragment>
+    }`,
+    }),
+  );
+  const pts = new T.BufferGeometry(),
+    mist = new T.BufferAttribute(new Float32Array((quiet ? 210 : 760) * 3), 3);
+  pts.setAttribute("position", mist);
+  const sprayTop = new T.Points(
+    pts,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `varying float fade;void main(){
+      vec4 v=modelViewMatrix*vec4(position,1.);
+      gl_Position=projectionMatrix*v;
+      fade=smoothstep(.6,3.,-v.z);
+      gl_PointSize=clamp(54./max(.1,-v.z),1.,7.);
+    }`,
+      fragmentShader: `varying float fade;void main(){
+      gl_FragColor=vec4(.8,.975,1.,fade*(1.-smoothstep(.19,.5,length(gl_PointCoord-.5))));
+    }`,
+    }),
+  );
+  sprayTop.frustumCulled = curl.frustumCulled = false;
+  scenery.add(curl, sprayTop);
+  decor.push((t) => {
+    const w = g.peril.wave,
+      U = tide.material.uniforms;
+    U.swell.value = w ? w.height : 0;
+    curl.visible = sprayTop.visible = !!w && w.height > 0.18;
+    if (!w) return;
+    U.crestDir.value.set(w.x, w.z, w.dx, w.dz);
+    const scale = w.height / w.strength;
+    for (let i = 0; i <= steps; i++) {
+      const a = 53 * (i / steps - 0.5),
+        x = w.x + w.dz * a,
+        z = w.z - w.dx * a;
+      const h = g.level(x, z, t),
+        f = scale * (1 - (a / 27) ** 4);
+      for (let j = 0; j < rows; j++) {
+        const b = j / (rows - 1),
+          len = f * (0.15 + 2.35 * b * b + 0.28 * b * sin(a * 6 + t * 7));
+        vtx.setXYZ(
+          i * rows + j,
+          x - w.dx * len,
+          h +
+            f *
+              (-0.31 +
+                1.29 * sin(3.77 * b) +
+                0.219 * sin(6.6 * a + t * 7 + b * 4)),
+          z - w.dz * len,
+        );
+      }
+    }
+    for (let j = 0; j < mist.count; j++) {
+      const a = 48 * (((j * 0.618033) % 1) - 0.5),
+        v = (j * 0.414213 + t * 1.74) % 1;
+      const x = w.x + w.dz * a,
+        z = w.z - w.dx * a;
+      const len = (v * (2 + (j % 5)) + 0.47 * sin(j)) * scale;
+      mist.setXYZ(
+        j,
+        x - w.dx * len,
+        g.level(x, z, t) + scale * (0.44 + v * (4 + (j % 7)) - 9 * v * v),
+        z - w.dz * len,
+      );
+    }
+    vtx.needsUpdate = mist.needsUpdate = true;
+  });
+}
+
+;
+// Silhouettes face local +Z. The strike follows the tangent of the locked path.
+const poseHunter = (() => {
+  const kind = g.peril.animal,
+    bird = kind === "eagle",
+    cat = kind === "cat",
+    shark = kind === "shark",
+    croc = kind === "croc",
+    ray = kind === "ray",
+    snake = kind === "snake";
+  const ink = 0x181833,
+    gold = 0xffad27,
+    ivory = 0xfff0cc,
+    teal = 0x18e1bd;
+  const coat = bird
+    ? 0x262047
+    : cat
+      ? 0xf89825
+      : shark
+        ? 0x325779
+        : croc
+          ? 0x237551
+          : ray
+            ? 0x222463
+            : 0x056375;
+  const wing = [],
+    legs = [],
+    tail = [],
+    joints = [];
+  const part = (...args) => ell(guardian, ...args);
+  const cone = (color, x, y, z, w, h, d, pitch = 0, roll = 0) => {
+    const m = mesh(guardian, new T.ConeGeometry(1, 1, 6), color);
+    m.position.set(x, y, z);
+    m.scale.set(w, h, d);
+    m.rotation.set(pitch, 0, roll);
+    return m;
+  };
+  const headY = bird ? 0.46 : cat ? 0.42 : shark ? 0.18 : 0.16;
+  const headZ = snake ? 0.58 : ray ? 0.83 : 1.28;
+  part(
+    coat,
+    0,
+    0,
+    0,
+    cat ? 0.68 : ray ? 1.32 : 0.81,
+    ray ? 0.43 : snake ? 0.54 : 0.75,
+    snake ? 0.83 : 1.76,
+  );
+  part(
+    bird ? 0x905546 : ivory,
+    0,
+    ray ? -0.21 : -0.36,
+    0.19,
+    ray ? 1.09 : 0.72,
+    0.43,
+    snake ? 0.64 : 1.51,
+  );
+  if (!ray)
+    part(
+      bird ? ivory : coat,
+      0,
+      headY,
+      headZ,
+      cat ? 0.78 : 0.72,
+      bird || cat ? 0.68 : 0.53,
+      0.77,
+    );
+  const jaw = croc || shark || snake;
+  let lower;
+  if (jaw) {
+    const z = headZ + 0.73,
+      l = croc ? 1.14 : 0.72;
+    part(coat, 0, headY - 0.03, z, 0.67, 0.29, l);
+    part(0x711337, 0, headY - 0.33, z, 0.57, 0.17, l * 0.95);
+    lower = part(ivory, 0, headY - 0.52, z, 0.58, 0.16, l);
+    for (const s of [-1, 1])
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5;
+        cone(
+          ivory,
+          s * 0.51 * Math.sqrt(1 - a * a),
+          headY - 0.31,
+          z + l * a,
+          0.103,
+          0.33,
+          0.13,
+          PI,
+        );
+      }
+  }
+  if (shark) cone(coat, 0, 1.11, -0.34, 0.14, 1.76, 0.81, -0.44);
+  if (bird) cone(gold, 0, 0.37, 2.1, 0.38, 1.17, 0.33, 1.86);
+  for (const s of [-1, 1]) {
+    const x = s * (ray ? 0.47 : 0.43),
+      z = headZ + 0.49;
+    part(ink, x, headY + 0.164, z, 0.225, 0.224, 0.182);
+    const iris = part(
+      ray || snake ? teal : 0xffb414,
+      x + s * 0.04,
+      headY + 0.156,
+      z + 0.085,
+      0.195,
+      0.16,
+      0.126,
+    );
+    iris.material.emissive.setHex(ray || snake ? 0x03cbd1 : 0xfe7711);
+    part(ink, x + s * 0.04, headY + 0.14, z + 0.194, 0.064, 0.117, 0.057);
+    part(coat, x, headY + 0.32, z + 0.025, 0.34, 0.087, 0.164).rotation.z =
+      s * 0.31;
+    if (cat) {
+      part(ink, s * 0.53, 1.01, 1.21, 0.23, 0.27, 0.15);
+      part(0xffcc79, s * 0.53, 1.03, 1.29, 0.135, 0.17, 0.1);
+      part(ivory, s * 0.2, 0.21, 1.96, 0.28, 0.24, 0.21);
+      for (let i = 0; i < 8; i++)
+        part(
+          ink,
+          s * (0.63 - 0.1 * (i % 2)),
+          i % 2 ? 0.36 : 0.06,
+          0.75 - i * 0.285,
+          0.078,
+          0.115,
+          0.135,
+        );
+      cone(ivory, s * 0.25, -0.016, 2, 0.088, 0.32, 0.073, PI);
+    }
+    if (croc)
+      for (let i = 0; i < 5; i++)
+        cone(
+          0xd0bc45,
+          s * 0.31,
+          0.66,
+          -1.24 + i * 0.52,
+          0.14,
+          0.55,
+          0.31,
+          -0.27,
+        );
+    if (cat || croc || bird) {
+      for (const a of bird ? [-1] : [-1, 1]) {
+        const leg = new T.Group();
+        guardian.add(leg);
+        leg.position.set(s * 0.5, -0.22, a * 0.84);
+        const L = croc ? 0.55 : 0.84;
+        ell(leg, bird ? gold : coat, 0, -0.27, 0, 0.2, L * 0.74, 0.244);
+        ell(leg, bird ? gold : ink, 0, -L, 0.16, 0.237, 0.16, 0.39);
+        legs.push({ leg, s, a });
+      }
+    }
+    if (ray || bird || shark) {
+      const root = new T.Group();
+      guardian.add(root);
+      wing.push({ root, s });
+      const span = shark ? 1.12 : ray ? 3.29 : 3.58;
+      const outline = [
+        0.4,
+        0.15,
+        1,
+        span * 0.68,
+        0.1,
+        0.78,
+        span,
+        0.06,
+        -1.37,
+        span * 0.46,
+        -0.08,
+        -1.07,
+        0.43,
+        -0.1,
+        -1.22,
+      ];
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute(outline, 3));
+      geo.setIndex([0, 1, 3, 1, 2, 3, 0, 3, 4]);
+      geo.computeVertexNormals();
+      mesh(root, geo, coat);
+      root.scale.x = s;
+      if (bird || ray)
+        for (let j = 0; j < 7; j++) {
+          if (bird)
+            ell(
+              root,
+              j < 4 ? 0xae693a : ink,
+              1.17 + j * 0.38,
+              0,
+              -0.57,
+              0.289,
+              0.125,
+              1.43 - j * 0.062,
+            ).rotation.y = -0.09 - j * 0.098;
+          ell(
+            root,
+            bird ? ivory : teal,
+            0.88 + j * 0.294,
+            0.12,
+            0.19 - j * 0.052,
+            0.16,
+            0.063,
+            bird ? 0.55 : 0.123,
+          ).rotation.y = -0.37;
+        }
+    }
+  }
+  if (cat) part(ink, 0, 0.334, 2.123, 0.17, 0.11, 0.14);
+  const count = snake ? 15 : bird ? 0 : shark ? 4 : 9;
+  for (let j = 0; j < count; j++) {
+    const r =
+      (snake ? 0.57 : cat || ray ? 0.135 : 0.48) * (1 - (j / count) * 0.76);
+    const tone = j % 3 === 0 ? (snake || ray ? teal : cat ? ink : coat) : coat;
+    tail.push(part(tone, 0, 0, 0, r, r, r));
+    joints.push(link(guardian, tone, r * (1 + 0.71 / count), r));
+  }
+  if (shark)
+    for (const d of [-1, 1])
+      tail.push(part(coat, 0, 0.52 * d, -3.22, 0.14, 0.83, 0.31));
+  const shadow =
+    !wet && !reef
+      ? new T.Mesh(
+          new T.CircleGeometry(1, 24),
+          new T.MeshBasicMaterial({
+            transparent: true,
+            opacity: 0.27,
+            color: 0x321727,
+            depthWrite: false,
+            side: T.DoubleSide,
+          }),
+        )
+      : null;
+  if (shadow) {
+    scenery.add(shadow);
+    shadow.scale.set(0.94, 1.56, 1);
+    decor.push(() => {
+      shadow.visible = !!g.chaser;
+    });
+  }
+  const startTail = V(0, 0, snake ? -0.45 : -1.1);
+  return (h, t) => {
+    const fire = h.mode === "fire",
+      aim = h.mode === "aim",
+      q = fire ? min(1, h.travel / h.aimDist) : 0;
+    const look =
+      h.mode === "track" ? g : g.peril.point(h, (h.travel || 0) + 0.18);
+    const flap = sin(t * (bird ? 8 : 4));
+    const rise = bird
+      ? 1.14 + 3.74 * (1 - q)
+      : cat
+        ? 1.14 + abs(sin(t * 8)) * 0.32 + sin(PI * q) * 1.46
+        : shark
+          ? -0.43 + 1.41 * (aim ? 1 : fire ? 1 - q : 0)
+          : croc
+            ? 0.19
+            : ray
+              ? 1.17 + 0.77 * flap
+              : reef
+                ? 0.13
+                : 1;
+    guardian.position.set(h.x, h.y + rise, h.z);
+    guardian.rotation.set(
+      bird ? 0.38 * sin(PI * q) : shark ? -0.37 * sin(PI * q) : 0,
+      atanHeading(h, look),
+      ray ? 0.19 * flap : 0,
+      "YXZ",
+    );
+    guardian.visible = guardian.position.distanceTo(camera.position) > 1.65;
+    if (shadow) {
+      const sx = g.level(h.x + 0.5, h.z, t) - g.level(h.x - 0.5, h.z, t),
+        sz = g.level(h.x, h.z + 0.5, t) - g.level(h.x, h.z - 0.5, t);
+      shadow.position.set(h.x, h.y + 0.067, h.z);
+      shadow.quaternion.setFromUnitVectors(
+        V(0, 0, 1),
+        V(-sx, 1, -sz).normalize(),
+      );
+      shadow.rotateZ(-guardian.rotation.y);
+    }
+    for (const { root, s } of wing)
+      root.rotation.z =
+        s * (shark ? -0.32 : fire ? -0.14 : flap * (bird ? 0.71 : 0.36));
+    for (const { leg, s, a } of legs)
+      leg.rotation.x = bird
+        ? 0.88
+        : fire
+          ? -a * 0.99
+          : aim
+            ? a * 0.36
+            : sin(t * 16 + a * 0.5) * s * a * 0.84;
+    if (lower) lower.rotation.x = aim ? 0.22 : fire ? 0.32 : 0.055;
+    tail.forEach((m, j) => {
+      m.position.x =
+        sin(t * 7 - j * 0.72) * (0.14 + j * (snake ? 0.09 : 0.054));
+      if (shark && j >= count) {
+        m.rotation.x = -0.64 * (j === count ? -1 : 1);
+        return;
+      }
+      m.position.z = -(snake ? 0.68 : 1.37) - j * (cat ? 0.28 : 0.42);
+      m.position.y = cat
+        ? 0.087 * j + 0.21 * sin(t * 5 - j * 0.6)
+        : snake
+          ? 0.29 * cos(t * 4 - j * 0.53)
+          : 0;
+      if (wet)
+        m.position.y +=
+          g.level(
+            h.x + sin(guardian.rotation.y) * m.position.z,
+            h.z + cos(guardian.rotation.y) * m.position.z,
+            t,
+          ) - h.y;
+      joints[j](j ? tail[j - 1].position : startTail, m.position);
+    });
+  };
+})();
+
+;
 window.ready = Promise.all([
   foot ? runCamille.ready : faceCamille.drawings,
   foot ? runClara.ready : faceClara.drawings,
@@ -8888,9 +9955,15 @@ function freeFrame(t, w, h) {
     const floor = wet ? g.level(eye.x, eye.z, now) : terrain(eye.x, eye.z);
     eye.y = max(eye.y, floor + (reef ? 0.63 : 1.04));
     if (wet) {
+      // Keep the foam below the line of sight as the lip passes the camera.
+      const swell = g.peril.wave;
+      if (swell) eye.y = max(eye.y, floor + 2.55);
       for (const f of [0.28, 0.5, 0.75]) {
         const height = g.level(mix(pos.x, eye.x, f), mix(pos.z, eye.z, f), now);
-        eye.y = max(eye.y, pos.y + (height + 0.5 - pos.y) / f);
+        eye.y = max(
+          eye.y,
+          pos.y + (height + (swell && swell.cleared ? 1.39 : 0.5) - pos.y) / f,
+        );
       }
     }
     for (const rock of g.obstacles) {
@@ -9027,15 +10100,7 @@ function freeFrame(t, w, h) {
   opening.material.color.setHex(g.done === 63 ? 0x55ffe5 : 0x663565);
   opening.material.opacity = g.done === 63 ? 0.64 + 0.2 * sin(t * 3) : 0.45;
   guardian.visible = !!g.chaser;
-  if (g.chaser) {
-    const u = g.chaser;
-    guardian.position.set(u.x, u.y + 1.25, u.z);
-    guardian.rotation.set(
-      0,
-      u.mode === "track" ? atanHeading(u, g) : Math.atan2(u.dx, u.dz),
-      sin(t * 3) * 0.4,
-    );
-  }
+  if (g.chaser) poseHunter(g.chaser, now);
   dangers.forEach((m, i) => {
     const p = g.hazards[i];
     m.position.set(p.x, p.y, p.z);
@@ -12288,7 +13353,12 @@ function setupExpedition() {
     (matchMedia("(pointer:coarse)").matches
       ? "Balaie pour tourner. Tiens la touche violette pour le turbo. "
       : "Flèches · A = Espace · B = E · Maj maintenue = turbo · J/L = caméra. ") +
-    "Six cibles dans l’ordre de ton choix, puis le losange. Or pour les raccourcis, rouge à esquiver.";
+    "Six cibles au choix puis le losange. " +
+    (g.sea
+      ? "A sur la crête géante."
+      : g.docks || g.rooftops
+        ? "Traverse avant la chute du bois."
+        : "Évite les cercles d’impact.");
   const old = el("#oldGarden");
   old.textContent = journey.data.check[id]
     ? "Reprendre ma piste V112"
@@ -12371,7 +13441,7 @@ function expeditionHints() {
           : secret
             ? "Cherche sous les lianes"
             : danger
-              ? "Échappe au gardien !"
+              ? g.peril.name + " !"
               : close && g.hint
                 ? g.hint
                 : open
@@ -12488,15 +13558,40 @@ function drawCompass() {
       "#13585e",
     );
   }
+  for (const o of g.peril.rocks)
+    if (o.time < 1.88)
+      mark(
+        ...place(o.time < 0 ? o : { x: o.px, z: o.pz }),
+        k * (o.r + 0.51),
+        "#ef3b53",
+        "#ffdb76",
+      );
+  for (const b of g.peril.bridges)
+    if (b.time >= 0) mark(...place(b), 7, "#ff4426");
+  if (g.peril.wave) {
+    const w = g.peril.wave;
+    p.strokeStyle = w.cleared ? "#86f9ff" : "#ff7041";
+    p.lineWidth = 7;
+    p.beginPath();
+    for (const a of [-25, 25])
+      p.lineTo(...place({ x: w.x + w.dz * a, z: w.z - w.dx * a }));
+    p.stroke();
+  }
   if (g.chaser?.dx != null) {
     const h = g.chaser;
     p.strokeStyle = "#ff3859";
-    p.lineWidth = max(5, k * 3.72);
+    p.lineWidth = max(5, k * 2 * g.peril.radius);
     p.beginPath();
     p.moveTo(...place(h));
-    p.lineTo(
-      ...place({ x: h.sx + h.length * h.dx, z: h.sz + h.length * h.dz }),
-    );
+    for (let i = 1; i <= 28; i++)
+      p.lineTo(
+        ...place(
+          g.peril.point(
+            h,
+            (h.travel || 0) + ((h.length - (h.travel || 0)) * i) / 28,
+          ),
+        ),
+      );
     p.stroke();
   }
   if (g.chaser) mark(...place(g.chaser), 12, "#f4244c", "#ffac73");
@@ -13127,6 +14222,11 @@ function gardenScene({ runCamille, runClara, Miette }) {
     for (const [i, p] of g.islands.entries()) {
       const m = slabs[i];
       m.position.set(p.x, p.y, p.z);
+      if (p.crack != null && !quiet)
+        m.rotation.z = p.gone
+          ? min(1.46, 3 * (p.crack - 0.91))
+          : 0.14 * sin(23 * p.crack);
+      else m.rotation.z = 0;
       m.rotation.y = p.kind === "flower" ? yaw : 0;
       m.scale.y = g.lastPad === p ? 1 - g.pop * 0.6 : 1;
       // Cut away overhead terraces only when they would eclipse the avatar.
@@ -13541,15 +14641,14 @@ function makeSensations() {
     if (!band.visible) return;
     const v = band.geometry.attributes.position;
     const u = band.material.uniforms;
-    u.timer.value = h.mode === "aim" ? cl(1 - h.time / 1.12) : 1;
+    u.timer.value = h.mode === "aim" ? cl(1 - h.time / g.peril.warning) : 1;
     u.phase.value = calm.matches ? 0 : (g.time % 2) * 2.5;
     u.strike.value = h.mode === "fire" ? 1 : 0;
     for (let j = 0; j <= 64; j++) {
-      const l = (h.length * j) / 64;
+      const l = h.travel + ((h.length - h.travel) * j) / 64;
       for (let k = 0; k < 2; k++) {
-        const w = k ? 1.86 : -1.86;
-        const x = h.sx + h.dx * l + w * h.dz,
-          z = h.sz + h.dz * l - w * h.dx;
+        const w = (k ? 1 : -1) * g.peril.radius;
+        const { x, z } = g.peril.point(h, l, w);
         const y = swim ? g.y - 0.56 : g.level(x, z, g.time) + 0.25;
         v.setXYZ(j * 2 + k, x, y, z);
       }
@@ -13773,16 +14872,20 @@ function makeSensations() {
       slide.textContent = a.held ? "Relâche" : "Recharge";
     const alert = h && h.mode !== "track",
       bonus = g.time < a.until;
-    toast.classList.toggle("pounce", !!alert);
-    toast.classList.toggle("skim", !alert && bonus);
+    toast.classList.toggle("pounce", !!alert || !!g.peril.warningText);
+    toast.classList.toggle("skim", !alert && !g.peril.warningText && bonus);
     if (alert) {
       toast.hidden = false;
       toast.textContent =
         h.mode === "fire"
           ? "Esquive !"
-          : "Sors du rouge · " +
+          : g.peril.name +
+            " · " +
             max(0.1, h.time).toFixed(1).replace(".", ",") +
             " s";
+    } else if (g.peril.warningText) {
+      toast.hidden = false;
+      toast.textContent = g.peril.warningText;
     } else if (bonus && (!g.note || g.until < g.time || a.until > g.until)) {
       toast.hidden = false;
       toast.textContent = a.reward;
@@ -13857,7 +14960,20 @@ function makeSensations() {
       src.start(t + delay);
       src.stop(t + delay + seconds);
     };
-    if (a.sound === "warn") {
+    if (a.sound === "wood") {
+      playNoise(0, 0.15, 760, 148, 0.58);
+      playNoise(0.17, 0.18, 1550, 180, 0.56);
+    } else if (a.sound === "crack") {
+      playNoise(0, 0.19, 3400, 290, 0.48);
+      playNoise(0.12, 0.48, 760, 85, 0.72);
+    } else if (a.sound === "swell") {
+      playNoise(0, 1.52, 560, 2700, 0.35);
+      playNoise(0.92, 0.9, 2870, 144, 0.6);
+    } else if (a.sound === "rumble") playNoise(0, 1.25, 405, 95, 0.9);
+    else if (a.sound === "rock") {
+      playNoise(0, 0.45, 690, 68, 0.93);
+      playNoise(0.09, 0.29, 2300, 210, 0.37);
+    } else if (a.sound === "warn") {
       playNoise(0, 0.29, 320, 135, 0.95);
       playNoise(0.26, 0.26, 410, 110, 0.92);
     } else if (a.sound === "hit") playNoise(0, 0.51, 1440, 60, 0.85);
