@@ -123,12 +123,23 @@ const journey = (() => {
   const trial = id > unlocked() || params.get("essai") === "1";
   // Keep the V111 race and the free garden in different slots. Both unlock level six.
   const garden = id === 5 && params.get("piste") !== "111";
-  const saved = trial ? null : garden ? data.gardenSave : data.check[id];
+  const free = id !== 19 && id !== 5 && params.get("piste") !== "112";
+  const saved = trial
+    ? null
+    : garden
+      ? data.gardenSave
+      : free
+        ? data.roam?.[id]
+        : data.check[id];
   function checkpoint(snap) {
     if (trial || id === 19) return;
     write((d) => {
       d.last = id;
-      if (garden) {
+      if (free) {
+        d.roam ??= {};
+        if (snap) d.roam[id] = snap;
+        else delete d.roam[id];
+      } else if (garden) {
         if (snap) d.gardenSave = snap;
         else delete d.gardenSave;
       } else if (snap) d.check[id] = snap;
@@ -139,6 +150,18 @@ const journey = (() => {
     if (trial || id === 19) return;
     write((d) => {
       d.last = id + 1;
+      if (free) {
+        if (d.roam) delete d.roam[id];
+        d.wins[id] ??= 0;
+        d.explored ??= {};
+        const old = d.explored[id];
+        d.explored[id] = {
+          time: Math.min(old?.time || Infinity, Number(time.toFixed(2))),
+          secrets: (old?.secrets || 0) | result.secrets,
+          cuts: (old?.cuts || 0) | result.cuts,
+        };
+        return;
+      }
       if (garden) {
         delete d.gardenSave;
         d.wins[5] ??= 0;
@@ -160,6 +183,7 @@ const journey = (() => {
   return {
     id,
     garden,
+    free,
     data,
     trial,
     suggested,
@@ -178,7 +202,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   let request = 0,
     attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build !== "112" || confirmed) return;
+    if (e.data?.build !== "113" || confirmed) return;
     if (e.data.assetError)
       indicator.textContent =
         "Installation interrompue · Rouvre le jeu en ligne";
@@ -200,9 +224,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       if (token !== request || worker !== navigator.serviceWorker.controller)
         return;
       clearTimeout(retry);
-      confirmed = data.build === "112" && data.complete ? worker : null;
+      confirmed = data.build === "113" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "112" && data.complete
+        data.build === "113" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };
