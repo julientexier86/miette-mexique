@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="117">
+    <meta name="miette-build" content="118">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -582,13 +582,49 @@
       @media(prefers-reduced-motion:reduce){.garden #game.alarm{box-shadow:inset 0 0 18px #ff3046a3}}
       nav a.quickFinale{background:#123d4c;color:#ffe490;border:1px solid #f5ad48}
       nav a.quickFinale i{color:#93ffe5}
+      #figure {
+        position:absolute;right:calc(var(--edge) + 91px);flex-direction:column;
+        bottom:calc(var(--bottom) + clamp(114px, 14vmin + 39px, 146px));
+        min-width:93px;min-height:50px;border-radius:20px;
+        padding:6px 9px 8px;line-height:1;font-size:13px;font-weight:850;
+        border:2px solid #e6bb7c87;color:#ffdea6;background:#221932e6;
+        box-shadow:0 3px 13px #13122366;
+      }
+      #figure.lit {color:#302030;background:#ffcd56;border-color:#fff9cb;box-shadow:0 0 14px #ffbf4088}
+      #figure.link {background:#102938;color:white;border-color:#fff9cb}
+      #figure.hit {background:#80ffda;color:#0b2834;border-color:#fcfff9}
+      #figure i {display:block;width:100%;position:relative;margin-top:6px;height:7px;border-radius:9px;
+        background:linear-gradient(to right,#635972 0 var(--from),#48e2ae var(--from) var(--to),#635972 var(--to))}
+      #figure i:after {content:"";position:absolute;left:var(--u);top:-3px;width:3px;height:13px;
+         transform:translateX(-50%);background:white;box-shadow:0 0 0 1px #111;border-radius:4px}
+      #stuntHud {position:absolute;right:var(--edge);top:calc(var(--top) + 53px);
+        border-radius:14px;padding:7px 11px;background:#1a1539e8;color:#ffe3a3;
+        font-size:12px;line-height:1.35;text-align:right;font-variant-numeric:tabular-nums}
+      #stuntHud strong{color:#fff;font-size:14px}
+      #stuntHud b{color:#ffcd54;margin-right:6px;letter-spacing:1px}
+      #stuntHud small{display:block;text-transform:none;letter-spacing:0;color:#89ffe1;font-weight:770;font-size:11px}
+      .garden #toast.figure {background:#241932f5;color:#ffdf89;border:1px solid #ffc95e}
+      @media(max-width:620px) and (orientation:portrait){
+        #figure{bottom:calc(var(--bottom) + 116px)}
+        #stuntHud{top:var(--top);left:calc(var(--edge) + 76px);right:calc(var(--edge) + 99px);
+                     height:44px;padding:4px 2px;text-align:center;white-space:nowrap}
+        #stuntHud small{font-size:clamp(10px,2.9vw,12px)}
+      }
+      @media(max-width:355px) and (orientation:portrait){
+        #figure{right:calc(var(--edge) + 88px);min-width:76px;font-size:12px}
+        .garden #trail{width:80px}
+      }
+      @media(max-height:370px) and (orientation:landscape){
+        #stuntHud{padding:4px 7px;font-size:11px}
+        .garden #toast.figure{max-width:45vw;white-space:normal;text-align:center}
+      }
     </style>
   </head>
   <body>
     <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
     <main id="intro">
       <section>
-        <small>Mexique 2027 · Renaissance 3D · V117</small>
+        <small>Mexique 2027 · Renaissance 3D · V118</small>
         <h1>La poursuite<br />de <em>Miette</em></h1>
         <small id="place"></small>
         <strong id="mission">Chargement du voyage…</strong>
@@ -623,6 +659,8 @@
         <div id="rail"><i id="hazard" hidden></i><i id="zone"></i><i id="ghost"></i><i id="pin"></i></div>
       </div>
       <button id="slide" aria-label="Freiner et déraper" hidden>Glisse</button>
+      <div id="stuntHud" hidden><b></b><strong></strong><small></small></div>
+      <button id="figure" aria-label="Figure" hidden><span>✦ Figure</span><i hidden></i></button>
       <div id="toast" hidden></div>
       <div id="mirror" hidden><b></b></div>
       <canvas id="trail" width="360" height="180" aria-hidden="true"></canvas>
@@ -664,7 +702,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=117"></script>
-    <script src="./renaissance.js?v=117" onerror="fault()"></script>
+    <script src="./journey.js?v=118"></script>
+    <script src="./renaissance.js?v=118" onerror="fault()"></script>
   </body>
 </html>

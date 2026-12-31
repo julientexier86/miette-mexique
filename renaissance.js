@@ -2068,8 +2068,11 @@ function createThrill(g) {
     }
     a.turbo = active;
     if (active) {
-      a.fuel = max(0, a.fuel - dt / (sky ? 1.38 : 2.24));
-      if (!a.fuel) a.locked = true;
+      const f = g.finale?.freestyle;
+      const bonus = min(dt, f?.reserve || 0);
+      if (bonus) f.reserve -= bonus;
+      a.fuel = max(0, a.fuel - (dt - bonus) / (sky ? 1.38 : 2.24));
+      if (!a.fuel && !f?.reserve) a.locked = true;
     } else if (!g.dash) {
       a.fuel = min(1, a.fuel + dt * (g.drift ? 0.33 : 0.167));
       if (!taking && a.fuel > 0.15) a.locked = false;
@@ -2689,6 +2692,229 @@ function createGarden(saved) {
 if (typeof module !== "undefined") module.exports = createGarden;
 
 ;
+// One trick per gate. Offers are derived from the actual approach, never from a timer
+// since launch. The second input is optional. Points stay pending until contact.
+function createFreestyle(g, thrill) {
+  const { min, max, abs, sqrt, sin, PI } = Math;
+  const clamp = (x) => max(0, min(1, x));
+  const names = [
+    ["Vrille des toits", "Sortie en vrille"],
+    ["Bunny hop", "Tabletop"],
+    ["Grab aérien", "Rebond du tube"],
+    ["Saut de cascade", "Saut de cascade"],
+    ["Tonneau du récif", "Tonneau du récif"],
+    ["Saut de crête", "Saut de crête"],
+  ];
+  const follow = [
+    "Réception groupée",
+    "Coup de guidon",
+    "Grab arrière",
+    "Appui de pagaie",
+    "Ciseau de palmes",
+    "Contre-gîte",
+  ];
+  function reset(r) {
+    r.freestyle = {
+      score: 0,
+      combo: 0,
+      best: 0,
+      landed: 0,
+      perfect: 0,
+      reserve: 0,
+      offer: null,
+      trick: null,
+      notice: "",
+      until: 0,
+      lastGate: -2,
+      used: 0,
+      sweetStart: 0.49,
+      sweetEnd: 0.81,
+      slow: 0,
+    };
+  }
+  function breakChain(f, message) {
+    f.combo = 0;
+    f.notice = message;
+    f.until = g.time + 1.25;
+    f.trick = null;
+    f.slow = 0;
+    f.offer = null;
+  }
+  function cancel(r) {
+    breakChain(r.freestyle, "");
+  }
+  function opportunity(r, p, gate, d) {
+    const c = r.chapter;
+    if (
+      r.freestyle.used & (1 << p.i) ||
+      g.edgeTime ||
+      -g.vz < 0.35 * r.pace ||
+      r.record + d - gate.s > 2
+    )
+      return null;
+    // d > 0 on approach. The lip comes after the gate for both boats.
+    const air = g.jump > 0.18 && g.flight > 0.48 && d < 14 && d > -3;
+    let valid;
+    switch (c) {
+      case 0:
+        valid = p.short ? r.cable && d <= 0.5 && d >= -8.8 : air;
+        break;
+      case 1:
+        valid = p.short ? air : !g.jump && d < 14 && d > 3;
+        break;
+      case 2:
+        valid =
+          !g.rowing &&
+          (p.short ? gate.passed && !g.jump && d < -4.1 && d > -13.6 : air);
+        break;
+      case 3:
+        valid = gate.passed && d < -3 && d > -15;
+        break;
+      case 4:
+        valid = abs(g.depth - gate.height) < 1.33 && d < 6.6 && d > -1;
+        break;
+      case 5:
+        valid = gate.burst && !g.jump && d > -19.8;
+        break;
+    }
+    if (!valid) return null;
+    return { i: p.i, side: p.side, short: p.short, name: names[c][+p.short] };
+  }
+  function press(r, u) {
+    const f = r.freestyle,
+      t = f.trick;
+    if (!u.trick) return;
+    if (t) {
+      if (t.link !== null) return;
+      t.link = t.u >= f.sweetStart && t.u <= f.sweetEnd;
+      t.linkStart = t.u;
+      if (t.link) thrill.event("pass");
+      return;
+    }
+    const o = f.offer;
+    if (!o) return;
+    f.offer = null;
+    f.used |= 1 << o.i;
+    const c = r.chapter;
+    if (f.lastGate !== o.i - 1) f.combo = 0;
+    // A cable dismount, hop or re-entry initiates a real free flight.
+    if (r.cable || (c === 1 && !o.short) || (c === 2 && o.short)) {
+      g.jump = r.cable ? g.above : 0.01;
+      r.cable = 0;
+      g.crouch = false;
+      g.buffer = 0;
+      g.vy = c === 2 ? 11.2 : c === 1 ? 10 : 9.6;
+      g.duration = g.flight = (g.vy + sqrt(g.vy * g.vy + 48 * g.jump)) / 24;
+    }
+    f.trick = {
+      ...o,
+      u: 0,
+      age: 0,
+      duration: c < 3 ? g.flight : c === 4 ? 1.09 : 1,
+      link: null,
+      linkStart: 0,
+      follow: follow[c],
+      risk:
+        o.short ||
+        (c === 1 && g.boost > 0) ||
+        (c === 3 && g.dash > 0) ||
+        (c === 4 && abs(g.depth - r.gates[o.i].height) < 0.4) ||
+        g.drive.turbo,
+      launch: g.y,
+      vertical: c === 3 ? 5.8 : 8.8,
+      grounded: false,
+    };
+    thrill.event("launch");
+  }
+  function boatHeight(r, dt, seat) {
+    const t = r.freestyle.trick;
+    if (!t || (r.chapter !== 3 && r.chapter !== 5)) return 0;
+    const age = t.age + dt;
+    // Ballistic rise and intersection with the descending, animated water surface.
+    const high = t.launch + t.vertical * age - 15.5 * age * age;
+    const vy = t.vertical - 31 * age;
+    if (vy < 0 && high <= seat) {
+      t.grounded = true;
+      g.impact = 0.42;
+      g.drive.shock = 0.46;
+      return 0;
+    }
+    // Predict the splash point along the present heading. Re-evaluate every tick
+    // because the paddler can still steer through the air.
+    let time = age + 0.08;
+    while (time < 2.1) {
+      const h = r.surface(
+        g.x + g.vx * (time - age),
+        -g.z - g.vz * (time - age),
+        g.time + time - age,
+      );
+      if (t.launch + t.vertical * time - 15.5 * time * time <= h) break;
+      time += 0.045;
+    }
+    t.duration = time;
+    return max(0, high - seat);
+  }
+  function advance(r, dt) {
+    const f = r.freestyle,
+      s = -g.z,
+      p = r.closest(g.x, s),
+      gate = r.gates[p.i];
+    const t = f.trick;
+    if (!t) {
+      f.offer = opportunity(r, p, gate, gate.s - s);
+      if (
+        f.combo &&
+        (p.i > f.lastGate + 1 || (p.i > f.lastGate && s > gate.s + 0.24 * r.L))
+      )
+        f.combo = 0;
+      return;
+    }
+    t.age += dt;
+    const c = r.chapter;
+    const done = c < 3 ? !g.jump : c === 4 ? t.age >= t.duration : t.grounded;
+    t.u = done ? 1 : max(t.u, clamp(t.age / t.duration));
+    // Ease in at take-off and back out before touchdown. Ordinary play is unscaled.
+    f.slow = sin(PI * t.u) ** 2;
+    if (!done) return;
+    const line = r.ribbon(s, t.side);
+    const touched = r.gates[t.i];
+    const onLine =
+      abs(g.x - line.x) <= line.w &&
+      g.onDeck(g.x, g.z) &&
+      s >= touched.s + 0.35 &&
+      -g.vz > 0.32 * r.pace &&
+      (!r.water || touched.passed);
+    if (!onLine || t.link === false) {
+      breakChain(
+        f,
+        !onLine
+          ? "Réception hors axe"
+          : t.linkStart < f.sweetStart
+            ? "Trop tôt · Série perdue"
+            : "Trop tard · Série perdue",
+      );
+      return;
+    }
+    f.landed++;
+    f.lastGate = t.i;
+    f.combo += t.link ? 2 : 1;
+    f.perfect += t.link ? 1 : 0;
+    f.best = max(f.best, f.combo);
+    const points = (100 + (t.risk ? 50 : 0) + (t.link ? 100 : 0)) * f.combo;
+    f.score += points;
+    f.reserve = min(6, f.reserve + (t.link ? 1 : 0.5));
+    f.notice = (t.link ? "Parfait" : "Réussi") + " · +" + points + " pts";
+    f.until = g.time + 1.55;
+    f.slow = 0;
+    f.trick = null;
+    g.drive.locked = false;
+    thrill.event("pass");
+  }
+  return { reset, press, boatHeight, advance, cancel };
+}
+if (typeof module !== "undefined") module.exports = createFreestyle;
+
+;
 // The same cross sections drive navigation, rendering and collision. Distance s = -z.
 function createEscape(g, thrill, perils) {
   const { sin, cos, hypot, PI, abs, min, max, exp, atan2, floor } = Math;
@@ -2895,6 +3121,11 @@ function createEscape(g, thrill, perils) {
     gap,
     specs,
   };
+  const acrobatics = (
+    typeof createFreestyle === "function"
+      ? createFreestyle
+      : require("./freestyle.js")
+  )(g, thrill);
   g.escapeLayout = layout;
   function begin(reason = "") {
     const attempts = reason ? g.finale.attempts + 1 : 0;
@@ -2980,15 +3211,21 @@ function createEscape(g, thrill, perils) {
       pace,
       buffer: 0,
     });
+    acrobatics.reset(r);
     g.warps++;
     perils.pause(0);
     thrill.reset();
     g.drive.fuel = 1;
-    g.story = sport + " · " + tip + " Touche Turbo pour esquiver les charges.";
+    g.story =
+      sport +
+      " · " +
+      tip +
+      " Touche Turbo pour esquiver. Figure est facultatif.";
     thrill.event(reason ? "hit" : "rumble");
   }
   function fail(r, msg) {
     if (r.loss) return;
+    acrobatics.cancel(r);
     r.loss = msg;
     r.fallen = 0.64;
     g.falls++;
@@ -3131,6 +3368,7 @@ function createEscape(g, thrill, perils) {
       path = closest(g.x, start),
       gate = r.gates[path.i],
       left = gate.s - start;
+    acrobatics.press(r, u);
     // A short boost input is the common evasion. Holding it consumes the tank.
     if (u.brake && !g.pressed && !g.cool) {
       g.shield = 0.82;
@@ -3383,6 +3621,7 @@ function createEscape(g, thrill, perils) {
     const floorY = level(g.x, g.z);
     const seat =
       water && !dive ? max(floorY - 0.07, (bow + stern) * 0.5) + 0.076 : floorY;
+    g.above += acrobatics.boatHeight(r, dt, seat);
     g.y = seat + g.above + g.depth - (water ? 0 : 19 * g.edgeTime * g.edgeTime);
     const slope = dive ? g.vy / max(4, g.velocity) : (bow - stern) / (2 * half);
     g.pitch +=
@@ -3453,6 +3692,7 @@ function createEscape(g, thrill, perils) {
     }
     pursuit(r, s, dt);
     if (r.loss) return;
+    acrobatics.advance(r, dt);
     if (
       s >= finish &&
       abs(g.x) < 5.4 &&
@@ -5001,7 +5241,7 @@ function paint(clock,P,delta){
    [.82,mix(329,350,r),mix(134,177,r),-.14],
    [.94,reach(next)+length*(1-contact)*.048,mix(127,121,r),mix(-.22,-.11,r)],[1,...stance(0,next,start+1)],[1.04,...stance(.04,next,start+1)]])
   }
-  let [dx,h,a]=foot;if(manual.rest){dx=mix(dx,d*51,manual.rest);h=mix(h,107,manual.rest);a*=1-manual.rest}
+  let [dx,h,a]=foot;if(manual.tuck){dx=mix(dx,d*128-32,manual.tuck);h=mix(h,484+d*112,manual.tuck);a=mix(a,.71,manual.tuck)}if(manual.rest){dx=mix(dx,d*51,manual.rest);h=mix(h,107,manual.rest);a*=1-manual.rest}
   // Keep the planted heel or toe fixed on the circular path while the
   // pelvis advances. Transport the offset through the current camera basis.
   const radius=RADIUS/unitScale
@@ -5074,8 +5314,8 @@ function paint(clock,P,delta){
   const sx=315*sin(lean)-d*counter,sy=hip+313*cos(lean)+d*rollY+4*cos(load-.67)
   const spread=160+7*cos(beat-.15)+r*4
   const S=P(sx,sy,d*125+chestZ)
-  const E=P(sx+mix(pose[j],77,manual.grasp),sy+mix(pose[j+1],229,manual.grasp),d*spread+chestZ*.8)
-  const H=P(sx+mix(pose[j+2],153,manual.grasp),sy+mix(pose[j+3],484,manual.grasp),d*(spread+13-(21+63*r)*cl(pose[j+2]/220))+chestZ*.45)
+  const E=P(sx+mix(mix(pose[j],88,manual.tuck),77,manual.grasp),sy+mix(mix(pose[j+1],-194+manual.open*377,manual.tuck),229,manual.grasp),d*spread+chestZ*.8)
+  const H=P(sx+mix(mix(pose[j+2],246,manual.tuck),153,manual.grasp),sy+mix(mix(pose[j+3],-316+manual.open*626,manual.tuck),484,manual.grasp),d*(spread+13-(21+63*r)*cl(pose[j+2]/220))+chestZ*.45)
   function limb(depth,draw){
    const visibility=blend(depth,-.069,.07)
    layers.push([depth,draw,'arm',visibility])
@@ -5867,7 +6107,7 @@ function draw(t,a,dt,look,order){
   return [(pos.x*scale-axis.x)/unitScale,(axis.y-pos.y*scale)/unitScale,scale,pos.z]
  }
  const delta=Math.atan2(camera.position.x-location.x,camera.position.z-location.z)-heading
- manual.rest=a.rest||0;manual.grasp=a.grasp;paint(t,project,delta);ink.needsUpdate=true
+ manual.rest=a.rest||0;manual.grasp=a.grasp;manual.tuck=a.tuck||0;manual.open=a.open||0;paint(t,project,delta);ink.needsUpdate=true
  contacts.forEach(({x,z,clearance},i)=>{const s=footShadows[i];s.position.copy(location).addScaledVector(polar(1,heading),x*unitScale).addScaledVector(polar(1,heading+pi/2),z*unitScale);s.position.y=location.y-a.above+.019;s.rotation.y=heading-pi/2;s.scale.set(.31,.43,1);s.material.uniforms.density.value=.78*(1-clearance)**2})
  shadeMesh.position.copy(location);shadeMesh.position.y=location.y-a.above+.027;shadeMesh.rotation.y=heading-PI/2
 }
@@ -6079,7 +6319,7 @@ function paint(clock,P,delta){
    [.82,mix(306,324,r),mix(134,177,r),-.14],
    [.94,reach(next)+length*(1-contact)*.048,mix(127,121,r),mix(-.22,-.11,r)],[1,...stance(0,next,start+1)],[1.04,...stance(.04,next,start+1)]])
   }
-  let [dx,h,a]=foot;if(manual.rest){dx=mix(dx,d*51,manual.rest);h=mix(h,107,manual.rest);a*=1-manual.rest}
+  let [dx,h,a]=foot;if(manual.tuck){dx=mix(dx,d*128-32,manual.tuck);h=mix(h,484+d*112,manual.tuck);a=mix(a,.71,manual.tuck)}if(manual.rest){dx=mix(dx,d*51,manual.rest);h=mix(h,107,manual.rest);a*=1-manual.rest}
   // Keep the planted heel or toe fixed on the circular path while the
   // pelvis advances. Transport the offset through the current camera basis.
   const radius=RADIUS/unitScale
@@ -6145,8 +6385,8 @@ function paint(clock,P,delta){
   const sx=300*sin(lean)-d*counter,sy=hip+297*cos(lean)+d*rollY+4*cos(load-.67)
   const spread=146+7*cos(beat-.15)+r*4
   const S=P(sx,sy,d*112+chestZ)
-  const E=P(sx+mix(pose[j],77,manual.grasp),sy+mix(pose[j+1],229,manual.grasp),d*spread+chestZ*.8)
-  const H=P(sx+mix(pose[j+2],153,manual.grasp),sy+mix(pose[j+3],484,manual.grasp),d*(spread+13-(21+63*r)*cl(pose[j+2]/220))+chestZ*.45)
+  const E=P(sx+mix(mix(pose[j],88,manual.tuck),77,manual.grasp),sy+mix(mix(pose[j+1],-194+manual.open*377,manual.tuck),229,manual.grasp),d*spread+chestZ*.8)
+  const H=P(sx+mix(mix(pose[j+2],246,manual.tuck),153,manual.grasp),sy+mix(mix(pose[j+3],-316+manual.open*626,manual.tuck),484,manual.grasp),d*(spread+13-(21+63*r)*cl(pose[j+2]/220))+chestZ*.45)
   function limb(depth,draw){
    const visibility=blend(depth,-.069,.07)
    layers.push([depth,draw,'arm',visibility])
@@ -6795,7 +7035,7 @@ function draw(t,a,dt,look,order){
   return [(pos.x*scale-axis.x)/unitScale,(axis.y-pos.y*scale)/unitScale,scale,pos.z]
  }
  const delta=Math.atan2(camera.position.x-location.x,camera.position.z-location.z)-heading
- manual.rest=a.rest||0;manual.grasp=a.grasp;paint(t,project,delta);ink.needsUpdate=true
+ manual.rest=a.rest||0;manual.grasp=a.grasp;manual.tuck=a.tuck||0;manual.open=a.open||0;paint(t,project,delta);ink.needsUpdate=true
  contacts.forEach(({x,z,clearance},i)=>{const s=footShadows[i];s.position.copy(location).addScaledVector(polar(1,heading),x*unitScale).addScaledVector(polar(1,heading+pi/2),z*unitScale);s.position.y=location.y-a.above+.019;s.rotation.y=heading-pi/2;s.scale.set(.31,.43,1);s.material.uniforms.density.value=.78*(1-clearance)**2})
  shadeMesh.position.copy(location);shadeMesh.position.y=location.y-a.above+.027;shadeMesh.rotation.y=heading-PI/2
 }
@@ -8757,6 +8997,16 @@ function paddler(boy, face) {
       start.set(0, 0.347, -0.34);
       axis.set(1, -0.82 * dip, 0.53 * reach).normalize();
     }
+    if (g.finale?.freestyle.trick) {
+      const stunt = stuntPose(g.finale.freestyle.trick);
+      torso.rotation.x += 0.26 * stunt.fold - 0.47 * stunt.link;
+      torso.rotation.z -= 0.44 * hull.rotation.z;
+      const brace = stunt.link;
+      start.y += 0.155 * stunt.fold;
+      if (seaKayak) axis.lerp(V(1, -0.28 * side, 0.17), stunt.fold).normalize();
+      else
+        axis.lerp(V(side, -0.21 - 0.7 * brace, 0.17), stunt.fold).normalize();
+    }
     const end = start.clone().addScaledVector(axis, seaKayak ? 1.39 : 1.64);
     const tip = start
       .clone()
@@ -8786,7 +9036,10 @@ function paddler(boy, face) {
       .copy(neck)
       .addScaledVector(camera.position.clone().sub(neck).normalize(), 0.077);
     portrait.quaternion.copy(camera.quaternion);
-    portrait.rotateZ(-tilt);
+    portrait.rotateZ(
+      -tilt +
+        (g.finale?.freestyle.trick?.u ? -0.37 * hull.rotation.z * cos(yaw) : 0),
+    );
     return base.localToWorld(seaKayak && dip < 0 ? tip : end);
   };
 }
@@ -8959,7 +9212,7 @@ function athlete(boy, face) {
           ell(body, skin, 0, 0, 0, 0.014, 0.017, i === 4 ? 0.034 : 0.044),
         )
       : null;
-    return (t, f) => {
+    return (t, f, pose) => {
       let hip = V(0.107 * d, 0, 0)
         .applyQuaternion(torso.quaternion)
         .add(torso.position);
@@ -9017,6 +9270,26 @@ function athlete(boy, face) {
             ? V(0, 0.59, -0.76)
             : V(-0.21, 0.21, -0.19);
       }
+      if (pose?.fold) {
+        const { fold, link, side } = pose;
+        if (bike && d === side) palmPoint.lerp(V(d * 0.53, 1.22, 0.04), link);
+        if (surf) {
+          k.lerp(V(0.27 * d, 0.28, d * 0.27 - 0.15), fold);
+          palmPoint.lerp(
+            d === side ? V(0.277 * d, 0.14, -0.07) : V(d * 0.68, 0.66, 0.31),
+            fold,
+          );
+          if (d !== side) palmPoint.lerp(V(d * 0.28, 0.14, 0.4), link);
+        }
+        if (swim) {
+          k.y += d * 0.19 * link;
+          footPoint.y += d * 0.39 * link;
+          palmPoint.lerp(
+            V(d * (0.17 + 0.47 * link), 0.08, -1.05 + 0.47 * link),
+            fold,
+          );
+        }
+      }
       thigh(hip, k);
       calf(k, footPoint);
       knee.position.copy(k);
@@ -9053,7 +9326,7 @@ function athlete(boy, face) {
       }
     };
   });
-  return (t, s, origin, yaw, jump) => {
+  return (t, s, origin, yaw, jump, pose) => {
     const rising = surf && g.finale ? ease(g.finale.pop / 0.45) : 0;
     const f = (bike || swim ? g.strokes : t) * tau * 1.14 + (boy ? 0 : 1.9);
     body.position.copy(origin);
@@ -9112,18 +9385,49 @@ function athlete(boy, face) {
       0.05 * sin(f),
     );
     wheels.forEach((w) => (w.rotation.x = -s / 0.33));
-    limbs.forEach((fn) => fn(t, f));
+    let roll = 0;
+    if (pose?.fold) {
+      const { fold, side, spin, link } = pose;
+      if (bike) {
+        body.rotation.y += side * (0.91 * fold - 0.56 * link);
+        body.rotation.x += 0.27 * fold;
+        body.rotation.z += side * (1.16 * fold - 0.27 * link);
+        torso.rotation.x -= 0.27 * fold;
+        torso.rotation.z -= side * 0.38 * fold;
+        roll = side * 0.57 * fold;
+      } else if (swim) {
+        roll = spin * dir;
+        body.rotation.z += roll;
+        body.position.y += dir * 0.43 * fold;
+      } else if (surf) {
+        torso.position.y -= 0.224 * fold;
+        torso.rotation.x -= 0.47 * fold;
+        body.rotation.z += side * 0.55 * fold;
+        body.rotation.x += 0.44 * fold - 0.63 * link;
+        roll = side * 0.32 * fold;
+      }
+    }
+    limbs.forEach((fn) => fn(t, f, pose));
     const neck = torso.localToWorld(V(0, 0.581, 0)),
       sight = camera.position.clone().sub(neck);
     if (swim) {
       if (free) neck.addScaledVector(polar(1, yaw), -0.127);
       else neck.z -= 0.127;
     }
-    const a = Math.atan2(sight.x, -sight.z) + yaw + 0.109 * sin(2 * t + dir);
+    const a =
+      Math.atan2(sight.x, -sight.z) +
+      body.rotation.y +
+      0.109 * sin(2 * t + dir);
     const tilt = face.update(0.043 * sin(f), Math.atan2(sin(a), cos(a)));
     head.position.copy(neck).addScaledVector(sight.normalize(), 0.078);
     head.quaternion.copy(camera.quaternion);
-    head.rotateZ(-tilt);
+    // Project the swimmer’s up vector in screen space, even with a side-on camera.
+    if (swim && pose?.fold) {
+      const up = V(0, 1, 0)
+        .applyQuaternion(body.quaternion)
+        .applyQuaternion(camera.quaternion.clone().invert());
+      head.rotateZ(-tilt + Math.atan2(-up.x, up.y));
+    } else head.rotateZ(-tilt - roll * cos(a));
   };
 }
 const athletes =
@@ -11815,6 +12119,137 @@ function makeEscapeView(r) {
 }
 
 ;
+// Pose weights are evaluated at each rider's own time, including the partner's delay.
+const neutralStunt = { fold: 0, spin: 0, side: 1, link: 0 };
+function stuntPose(t) {
+  if (!t) return neutralStunt;
+  const u = t.u,
+    side = t.side;
+  const fold = ease(u / 0.39) * ease((1 - u) / 0.28);
+  const link = t.link
+    ? sin(PI * cl((u - t.linkStart) / (1 - t.linkStart))) ** 2
+    : 0;
+  return { fold, link, spin: side * tau * ease(u), side };
+}
+function makeStuntFX() {
+  // A pair of tapering arcs follows the real path. Stop emitting on landing,
+  // then let the tail and the splash dissipate in world space.
+  const path = [];
+  const trails = [-1, 1].map((side) => {
+    const mesh = new T.Mesh(
+      new T.PlaneGeometry(1, 1, 1, 35),
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        blending: T.AdditiveBlending,
+        uniforms: {
+          tone: { value: side === 1 ? C(0xffb53c) : C(0x5ef7ff) },
+          alpha: { value: 0 },
+        },
+        vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
+        fragmentShader: `varying vec2 v;uniform vec3 tone;uniform float alpha;
+        void main(){float k=1.-abs(2.*v.x-1.);
+        gl_FragColor=vec4(tone+.37*k,alpha*(.2+.65*k)*pow(v.y,1.28));}`,
+      }),
+    );
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return mesh;
+  });
+  const burst = new T.InstancedMesh(
+    new T.OctahedronGeometry(1),
+    new T.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+    74,
+  );
+  const mark = new T.Object3D();
+  for (let i = 0; i < burst.count; i++)
+    burst.setColorAt(i, C([0x50f7ed, 0xffc448, 0xffffff][i % 3]));
+  scene.add(burst);
+  burst.frustumCulled = false;
+  let previous,
+    landed = 0,
+    since = 8,
+    center = V();
+  return (run, dt) => {
+    const f = run?.freestyle,
+      t = f?.trick;
+    if (f !== previous) {
+      previous = f;
+      landed = 0;
+      since = 8;
+      path.length = 0;
+    }
+    since += dt;
+    if (f?.landed > landed) {
+      landed = f.landed;
+      since = 0;
+      center.set(g.x, g.y + 0.18, g.z);
+    }
+    if (t && dt > 0) {
+      const theta = t.u * tau * t.side;
+      const arm = polar(
+        (0.75 + 0.39 * f.slow) * cos(theta),
+        g.heading + PI / 2,
+        0.67 * sin(theta),
+      );
+      path.unshift([
+        V(g.x, g.y + (run.chapter === 4 ? 0 : 0.52), g.z).add(
+          polar(-1.04, g.heading),
+        ),
+        arm,
+        g.time,
+      ]);
+    }
+    while (path.length && (path.length > 36 || path.at(-1)[2] < g.time - 0.42))
+      path.pop();
+    for (let i = 0; i < trails.length; i++) {
+      const m = trails[i];
+      m.visible = path.length >= 2;
+      if (!m.visible) continue;
+      m.material.uniforms.alpha.value = cl(1 - (g.time - path[0][2]) / 0.29);
+      const points = m.geometry.attributes.position;
+      for (let j = 0; j < path.length; j++) {
+        const [p, d] = path[j];
+        const w = (0.05 + 0.077 * (t?.link ? 1 : 0)) * (1 - j / path.length);
+        for (let k = 0; k < 2; k++) {
+          const a = (i ? 1 : -1) + (k ? w : -w);
+          points.setXYZ(
+            j * 2 + k,
+            p.x + a * d.x,
+            p.y + a * d.y + w * (2 * k - 1),
+            p.z + a * d.z,
+          );
+        }
+      }
+      points.needsUpdate = true;
+      m.geometry.setDrawRange(0, (path.length - 1) * 6);
+    }
+    burst.visible = since < 0.58;
+    if (burst.visible) {
+      burst.material.opacity = cl(1 - since / 0.58);
+      for (let i = 0; i < burst.count; i++) {
+        const phase = i * 2.4,
+          radius = 0.64 + since * (2 + (i % 8));
+        mark.position
+          .copy(center)
+          .add(polar(radius, phase, since * (1 + (i % 7)) - 6 * since * since));
+        mark.rotation.set(phase + since * 6, phase, phase);
+        mark.scale.set(0.04, 0.137, 0.04);
+        mark.updateMatrix();
+        burst.setMatrixAt(i, mark.matrix);
+      }
+      burst.instanceMatrix.needsUpdate = true;
+    }
+  };
+}
+const stuntFX = g.escapeLayout && !quiet ? makeStuntFX() : null;
+
+;
 // Both sets stay loaded for instant entry, death and replay without new network requests.
 const raceRoot = new T.Group();
 scene.add(raceRoot);
@@ -11943,6 +12378,9 @@ function freeFrame(t, w, h) {
     camLead.set(0, 0, 0);
   }
   const run = g.finale;
+  const trick = run?.freestyle.trick;
+  const show = trick && !quiet ? run.freestyle.slow : 0;
+  const pose = stuntPose(trick);
   const competing = !!(run && raceCast),
     diving = run?.chapter === 4;
   raceRoot.visible = competing;
@@ -12009,6 +12447,13 @@ function freeFrame(t, w, h) {
         ),
       ),
     );
+  if (show) {
+    // Dolly on the current orbit. Never change the input basis or override user yaw.
+    const side = trick.side * (run.chapter === 3 ? -0.7 : 0.9);
+    eye.lerp(target, (diving ? 0.12 : 0.22) * show);
+    eye.add(polar(side * show, a + PI / 2, -0.31 * show));
+    target.y += show * (diving ? -0.46 : 0.54);
+  }
   // Pull up over crests; move in front of rock outcrops rather than clipping the player.
   if (!secret && !run) {
     const floor = wet ? g.level(eye.x, eye.z, now) : terrain(eye.x, eye.z);
@@ -12064,20 +12509,24 @@ function freeFrame(t, w, h) {
   }
   if (intro) target.add(polar(-2.36, a + PI / 2));
   else {
-    target.add(camLead);
+    target.addScaledVector(camLead, 1 - 0.75 * show);
     if (!secret) target.y += reef ? 0.22 : dock || g.rooftops ? 0.26 : 0.62;
   }
   if (!secret) target.add(polar(0.92, a + PI));
   camera.aspect = w / h;
   camera.fov =
-    (run ? 61 : 54) +
+    (run ? 61 : 54) -
+    show * 10 +
     cl(h / w - 0.85) * 25 +
     (quiet ? 0 : g.rush * 6 + pull * 12 + arc * 6 + 4 * g.drive.push);
   camera.near = 0.1;
   camera.updateProjectionMatrix();
   camera.lookAt(target);
   if (!quiet) {
-    camera.rotateZ(-(0.043 + 0.046 * pull) * g.lean * g.rush);
+    camera.rotateZ(
+      0.037 * show * (trick?.side || 0) -
+        (0.043 + 0.046 * pull) * g.lean * g.rush,
+    );
     camera.rotateX(g.drive.shock * 0.018 * sin(19 * g.drive.shock));
   }
   camera.updateMatrixWorld();
@@ -12195,6 +12644,7 @@ function freeFrame(t, w, h) {
     t,
     above: g.above,
     rest: speed < 0.23 ? 1 : 0,
+    trick: trick ? { ...trick } : null,
   };
   if (gap || !history.length) history.push(record);
   while (
@@ -12211,6 +12661,17 @@ function freeFrame(t, w, h) {
     -g.lean * 0.18 + 0.043 * sin(now * 3.1),
     "YXZ",
   );
+  if (trick && run.chapter === 3) {
+    const t = trick.u;
+    hull.rotation.x = mix(hull.rotation.x, 0.52 - 1.42 * t, pose.fold);
+    hull.rotation.z += trick.side * (0.29 * pose.fold - 0.46 * pose.link);
+    hull.rotation.y += 0.24 * trick.side * sin(tau * t) * pose.fold;
+  }
+  if (trick && run.chapter === 5) {
+    hull.rotation.x = mix(hull.rotation.x, 0.76 - 1.45 * trick.u, pose.fold);
+    hull.rotation.y += trick.side * 1.07 * pose.fold;
+    hull.rotation.z += trick.side * (-0.69 * pose.fold + 0.87 * pose.link);
+  }
   hull.updateMatrixWorld();
   if (boat || run?.chapter === 3 || run?.chapter === 5)
     spray(
@@ -12225,6 +12686,8 @@ function freeFrame(t, w, h) {
         held = g.holding && g.holding.hero === j;
       const q = active ? record : prev;
       const p = q.p.clone();
+      // Keep the trailing swimmer's fins clear of the radar on the paired roll.
+      if (diving && !active && show) p.lerp(pos, 0.43 * show);
       if (!active && !held) {
         // Keep the partner alongside at speed, without choosing a side from the camera angle.
         const lateral =
@@ -12261,19 +12724,24 @@ function freeFrame(t, w, h) {
       }
       if (foot && !competing) {
         const runner = j ? runClara : runCamille;
+        const twist = stuntPose(q.trick);
         runner.draw(
           (held || run?.cable ? 0 : q.motion) / (j ? 2.87 : 3.22),
           {
             pos: p,
-            heading: q.heading,
+            heading: q.heading + twist.spin,
+            tuck: twist.fold,
+            open: twist.link,
             rest: held ? 1 : q.rest,
-            grasp: run?.cable
-              ? 1
-              : g.fly && !secret
-                ? 0.89
-                : g.climb
-                  ? 0.78 + 0.19 * sin(t * 12)
-                  : cl(q.above * 0.27),
+            grasp: q.trick
+              ? 0
+              : run?.cable
+                ? 1
+                : g.fly && !secret
+                  ? 0.89
+                  : g.climb
+                    ? 0.78 + 0.19 * sin(t * 12)
+                    : cl(q.above * 0.27),
             above: g.fly || run?.cable ? 99 : q.above,
           },
           dt,
@@ -12281,7 +12749,14 @@ function freeFrame(t, w, h) {
           active ? 4 : 2,
         );
       } else
-        athletes[j](now, q.motion, p, q.heading - PI + g.spin, cl(g.jump / 3));
+        athletes[j](
+          now,
+          q.motion,
+          p,
+          q.heading - PI + g.spin,
+          cl(g.jump / 3),
+          stuntPose(q.trick),
+        );
     }
     if (surf || run?.chapter === 2)
       spray(
@@ -12308,6 +12783,7 @@ function freeFrame(t, w, h) {
       1,
       V(0, -80),
     );
+  if (stuntFX) stuntFX(run, dt);
   sensations.frame(dt);
   renderer.render(scene, camera);
 }
@@ -15441,6 +15917,57 @@ function drawTrail() {
 ;
 view={frame,drawTrail,reset(){last=0;smoothY=null;ascent=0;companion=1.18}};}}
 ;
+function stuntHints(f, alert) {
+  const button = el("#figure"),
+    hud = el("#stuntHud"),
+    t = f.trick;
+  hud.hidden = false;
+  button.hidden = !!(g.finale.loss || g.finale.victory);
+  const canLink = t?.link === null;
+  const now = canLink && t.u >= f.sweetStart && t.u <= f.sweetEnd;
+  const prompt = t
+    ? canLink
+      ? now
+        ? "Encore !"
+        : "Enchaîne"
+      : t.link
+        ? "Parfait"
+        : "Raté"
+    : "✦ Figure";
+  button.querySelector("span").textContent = prompt;
+  button.setAttribute("aria-label", t ? "Enchaîner la figure" : "Figure");
+  button.classList.toggle("lit", !!f.offer);
+  button.classList.toggle("link", canLink);
+  button.classList.toggle("hit", !!(now || t?.link));
+  button.style.setProperty("--u", 100 * (t?.u || 0) + "%");
+  button.style.setProperty("--from", 100 * f.sweetStart + "%");
+  button.style.setProperty("--to", 100 * f.sweetEnd + "%");
+  button.querySelector("i").hidden = !canLink;
+  hud.querySelector("b").textContent =
+    "✦".repeat(f.landed) + "✧".repeat(3 - f.landed);
+  hud.querySelector("strong").textContent = f.score + " pts";
+  hud.querySelector("small").textContent =
+    f.combo || f.reserve
+      ? (f.combo ? "Série ×" + f.combo : "") +
+        (f.reserve > 0
+          ? "  +" + f.reserve.toFixed(1).replace(".", ",") + " s turbo"
+          : "")
+      : "Figures " + f.landed + "/3";
+  if (alert || g.finale.victory || g.finale.loss) return "";
+  const key = matchMedia("(pointer:coarse)").matches ? "Figure" : "R";
+  if (t)
+    return t.link
+      ? t.follow + " !"
+      : t.link === false
+        ? "Vise la réception"
+        : now
+          ? "Dans le vert · Encore !"
+          : t.u > f.sweetEnd
+            ? "Vise la réception"
+            : t.name + " · Vise le vert";
+  if (f.offer) return key + " · " + f.offer.name;
+  return f.until > g.time ? f.notice : "";
+}
 function escapeHints() {
   const r = g.finale,
     s = -g.z,
@@ -15566,8 +16093,11 @@ function escapeHints() {
       "Cherche les bulles",
       "Vise une balise",
     ][c];
+  const action = stuntHints(r.freestyle, alert);
+  if (action) msg = action;
+  toast.classList.toggle("figure", !!action);
   toast.classList.toggle("pounce", !!alert || msg === "A · Saute !");
-  toast.classList.toggle("skim", !alert && g.time < g.drive.until);
+  toast.classList.toggle("skim", !alert && !action && g.time < g.drive.until);
   toast.textContent = msg;
   toast.hidden = !msg;
 }
@@ -15661,7 +16191,17 @@ function escapeResult() {
     lanes +
     " · " +
     g.falls +
-    " reprises" +
+    (g.falls === 1 ? " reprise" : " reprises") +
+    (r.freestyle.landed
+      ? " · " +
+        r.freestyle.score +
+        " pts · Série ×" +
+        r.freestyle.best +
+        " · " +
+        (r.freestyle.perfect === 3
+          ? "✦ Trio parfait"
+          : r.freestyle.landed + "/3 figures")
+      : "") +
     (journey.trial ? " · Sans sauvegarde" : "")
   );
 }
@@ -15689,8 +16229,8 @@ function setupExpedition() {
       el("#mission").textContent = g.finale.name;
       el("#tips").textContent =
         (matchMedia("(pointer:coarse)").matches
-          ? "Balaie pour tourner la caméra. "
-          : "A = Espace · B = E · Turbo = Maj. ") +
+          ? "Touche Figure quand il s’allume, puis encore une fois dans le vert. "
+          : "A = Espace · B = E · Turbo = Maj · Figure = R, puis R dans le vert. ") +
         (journey.showcase ? "Essai sans sauvegarde." : "Reprise de la finale.");
     } else {
       el("#story").textContent +=
@@ -17187,7 +17727,7 @@ function makeSensations() {
     }
     // The approach pointer remains readable when the guardian is off screen.
     const source = chase || (a.warning > 0.48 && a.danger);
-    if (source && !g.fly) {
+    if (source && !g.fly && (lock || !g.finale?.freestyle.trick)) {
       const theta = Math.atan2(source.x - g.x, g.z - source.z) + offset;
       pen.save();
       pen.translate(w * 0.5, y * 0.52);
@@ -17377,6 +17917,7 @@ let stickId = null,
   dy = 0,
   tapA = false,
   tapB = false,
+  tapTrick = false,
   tapSlide = false;
 const url = (n) => "?n=" + n;
 const who = (i) => (i ? "Clara" : "Camille");
@@ -17493,10 +18034,14 @@ function openMap() {
       quick.href = "?n=" + (i * 3 + 3) + "&finale=1";
       quick.className = "quickFinale";
       const record = journey.data.sportFinals?.[i * 3 + 3]?.time;
+      const style = journey.data.freestyle?.[i * 3 + 3];
       quick.innerHTML =
         "<b>✦</b> " +
         ["Parkour", "VTT", "Surf", "Canoë", "Plongée", "Kayak"][i] +
         " · Finale <i>" +
+        (style?.score
+          ? (style.perfect === 3 ? "✦ " : "") + style.score + " pts · "
+          : "") +
         (Number.isFinite(record) ? record + " s" : "Essai libre") +
         "</i>";
       block.append(quick);
@@ -17513,9 +18058,10 @@ function clear() {
   holds.clear();
   stickId = null;
   dx = dy = 0;
-  tapA = tapB = tapSlide = false;
+  tapA = tapB = tapSlide = tapTrick = false;
   knob.style.transform = "";
-  for (const s of ["#a", "#b", "#slide"]) el(s).classList.remove("down");
+  for (const s of ["#a", "#b", "#slide", "#figure"])
+    el(s).classList.remove("down");
 }
 function enter() {
   if (!loaded) return;
@@ -17533,6 +18079,10 @@ function enter() {
   if (garden || free) {
     el("#line").hidden = true;
     el("#slip").hidden = false;
+  }
+  if (!g.finale) {
+    el("#stuntHud").hidden = el("#figure").hidden = true;
+    el("#toast").classList.remove("figure");
   }
   if (!home) hints();
   el("#stick").hidden = el("#pad").hidden = el("#status").hidden = home;
@@ -17647,9 +18197,10 @@ el("#resetCam").onclick = centerCamera;
 function press(action) {
   if (action === "a") tapA = true;
   else if (action === "b") tapB = true;
+  else if (action === "figure" && g.finale) tapTrick = true;
   else if (action === "slide" && sensations) tapSlide = true;
 }
-for (const action of ["a", "b", "slide"]) {
+for (const action of ["a", "b", "slide", "figure"]) {
   const button = el("#" + action);
   button.onpointerdown = (e) => {
     if (state !== "play") return;
@@ -17743,6 +18294,7 @@ window.onkeydown = (e) => {
   if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
   if (!e.repeat && (e.code === "Space" || e.code === "KeyE"))
     press(e.code === "Space" ? "a" : "b");
+  if (!e.repeat && e.code === "KeyR" && g.finale) press("figure");
   keys.add(e.code);
 };
 window.onkeyup = (e) => keys.delete(e.code);
@@ -17766,6 +18318,7 @@ function input() {
       !!keyState("ShiftLeft", "ShiftRight"),
     A: tapA,
     B: tapB,
+    trick: tapTrick,
   };
 }
 function hints() {
@@ -18029,14 +18582,25 @@ function tick(delta) {
       const dt = min(1 / 90, delta),
         idx = g.i;
       const wasRunning = g.finale;
-      simulation.step(dt, controls);
+      // Player input and camera orbit remain live while physics, enemies and
+      // the race clock advance together at the cinematic rate.
+      const slow = wasRunning?.freestyle?.slow || 0;
+      const simDt = dt * (1 - 0.63 * slow);
+      simulation.step(simDt, controls);
       if (g.finale && !wasRunning) {
         centerCamera();
         controls.yaw = 0;
       }
       delta -= dt;
-      elapsed += dt;
-      controls.A = controls.B = tapA = tapB = tapSlide = false;
+      elapsed += simDt;
+      controls.trick =
+        controls.A =
+        controls.B =
+        tapA =
+        tapB =
+        tapSlide =
+        tapTrick =
+          false;
       if (g.i !== idx) {
         const point = simulation.snapshot();
         if (point && point.i !== resumePoint?.i) {
