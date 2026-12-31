@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="113">
+    <meta name="miette-build" content="114">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -570,13 +570,23 @@
         .garden #slide{bottom:calc(var(--bottom) + 86px)}
         .garden #status{max-width:48vw}
       }
+      #slip {pointer-events:none}
+      .garden #slide{padding-bottom:13px;font-size:13px;font-weight:840;min-width:82px}
+      .garden #slide::after {content:"";position:absolute;inset:auto 14px 6px;height:4px;border-radius:4px;
+         background:linear-gradient(to right,#64ffde var(--tank),#8491b881 var(--tank))}
+      .garden #slide.boosting{opacity:1;color:#1c1834;background:#ffcd55;border-color:#fffceb;box-shadow:0 0 15px #ffaa337a}
+      .garden #slide.boosting::after{background:linear-gradient(to right,#752938 var(--tank),#ffeacc var(--tank))}
+      .garden #slide.low::after{background:linear-gradient(to right,#ffa98b var(--tank),#8491b881 var(--tank))}
+      .garden #toast.pounce {background:#94172af5;color:white;box-shadow:0 0 0 2px #ff967b}
+      .garden #toast.skim{background:#053139ed;color:#81ffda}
+      @media(prefers-reduced-motion:reduce){.garden #game.alarm{box-shadow:inset 0 0 18px #ff3046a3}}
     </style>
   </head>
   <body>
     <canvas aria-label="Course en 3D. Glisse pour tourner la caméra."></canvas>
     <main id="intro">
       <section>
-        <small>Mexique 2027 · Renaissance 3D · V113</small>
+        <small>Mexique 2027 · Renaissance 3D · V114</small>
         <h1>La poursuite<br />de <em>Miette</em></h1>
         <small id="place"></small>
         <strong id="mission">Chargement du voyage…</strong>
@@ -584,7 +594,7 @@
         <div class="actions">
           <button id="start" class="main" disabled>Chargement…</button
           ><button class="map">Parcours</button
-          ><button class="audio round" aria-label="Musique">♫</button>
+          ><button class="audio round" aria-label="Son">♫</button>
         </div>
         <div id="tips"></div>
         <div id="storage" hidden></div>
@@ -592,6 +602,7 @@
       </section>
     </main>
     <div id="game" hidden>
+      <canvas id="slip" aria-hidden="true" hidden></canvas>
       <header>
         <div id="status">
           <div id="split"><span id="sector"></span><strong id="pace"></strong></div>
@@ -628,7 +639,7 @@
           <button id="go" class="main"></button
           ><button id="again">Depuis le départ</button
           ><button class="map">Parcours</button
-          ><button class="audio round" aria-label="Musique">♫</button>
+          ><button class="audio round" aria-label="Son">♫</button>
         </div>
       </section>
     </aside>
@@ -651,7 +662,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=113"></script>
-    <script src="./renaissance.js?v=113" onerror="fault()"></script>
+    <script src="./journey.js?v=114"></script>
+    <script src="./renaissance.js?v=114" onerror="fault()"></script>
   </body>
 </html>

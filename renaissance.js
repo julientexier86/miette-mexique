@@ -1585,6 +1585,222 @@ function createRun(n, resume) {
 if (typeof module !== "undefined") module.exports = createRun;
 
 ;
+// Common to the open maps and the sky garden. All durations use the simulation clock.
+function createThrill(g) {
+  const { hypot, min, max, sin, cos, exp } = Math;
+  const sky = g.n === 5;
+  const a = (g.drive = {
+    fuel: 1,
+    held: 0,
+    turbo: false,
+    locked: false,
+    flow: 0,
+    wind: 0,
+    push: 0,
+    shock: 0,
+    warning: 0,
+    danger: null,
+    count: 0,
+    evades: 0,
+    streak: 0,
+    best: 0,
+    left: 0,
+    reward: "",
+    until: 0,
+    high: 0,
+    serial: 0,
+    sound: "",
+    since: 0,
+  });
+  function reset() {
+    Object.assign(a, {
+      held: 0,
+      turbo: false,
+      locked: false,
+      flow: 0,
+      wind: 0,
+      shock: 0,
+      push: 0,
+      warning: 0,
+      danger: null,
+      streak: 0,
+      left: 0,
+      until: 0,
+      since: 0,
+    });
+    a.fuel = max(a.fuel, 0.58);
+    for (const h of [...(g.obstacles || []), ...(g.hazards || g.brambles)])
+      h.close = h.paid = h.touched = false;
+  }
+  function event(sound) {
+    a.sound = sound;
+    a.serial++;
+  }
+  function hit() {
+    a.shock = 1;
+    event("hit");
+  }
+  function win(text, evade = false) {
+    a.count++;
+    if (evade) a.evades++;
+    a.streak++;
+    a.best = max(a.best, a.streak);
+    a.left = 4.5;
+    const prevFuel = a.fuel;
+    a.fuel = min(1, a.fuel + 0.38);
+    a.locked = false;
+    a.reward =
+      text +
+      (a.streak > 1 ? " ×" + a.streak : "") +
+      (a.fuel === 1
+        ? " · Turbo plein"
+        : " · +" + Math.round(100 * (a.fuel - prevFuel)) + " %");
+    a.until = g.time + 1.12;
+    a.push = 0.38;
+    event("pass");
+  }
+  function pedal(dt, u, force, turn = 0, braking = false) {
+    a.since += dt;
+    const taking = !!u.brake && !braking && !g.fly && force > 0.24;
+    a.held = taking ? a.held + dt : 0;
+    const active = a.held > 0.16 && !a.locked;
+    if (active && !a.turbo) {
+      a.push = 0.55;
+      event("launch");
+    }
+    a.turbo = active;
+    if (active) {
+      a.fuel = max(0, a.fuel - dt / (sky ? 1.38 : 2.24));
+      if (!a.fuel) a.locked = true;
+    } else if (!g.dash) {
+      a.fuel = min(1, a.fuel + dt * (g.drift ? 0.33 : 0.167));
+      if (!taking && a.fuel > 0.15) a.locked = false;
+    }
+    const clear =
+      !sky &&
+      !g.gaps &&
+      force > 0.84 &&
+      !braking &&
+      !g.fly &&
+      Math.cos(turn) > 0.85 &&
+      g.velocity > g.pace * 0.65;
+    a.flow = clear ? min(1, a.flow + dt * 0.71) : max(0, a.flow - 4.8 * dt);
+    a.push = max(0, a.push - dt);
+    a.shock = max(0, a.shock - dt * 2.7);
+    a.left = max(0, a.left - dt);
+    if (!a.left) a.streak = 0;
+    a.danger = null;
+    a.warning = 0;
+    const speed = g.velocity / (sky ? 9 : g.pace);
+    const v = min(
+      1,
+      max(0, (speed - 0.57) * 0.72) + (g.dash ? 0.36 : 0) + (active ? 0.21 : 0),
+    );
+    a.wind += (v - a.wind) * (1 - exp(-dt * (v > a.wind ? 7 : 4.7)));
+    if (sky) return active ? 1.68 : 1;
+    if (braking || g.daze) return 1;
+    const hill =
+      g.n === 4 || g.n === 10 ? min(0.34, max(0, -g.pitch * 0.39)) : 0;
+    return 1 + a.flow * (g.sea ? 0.28 : 0.24) + hill;
+  }
+  // Crossing, rather than lingering at the edge, earns energy. A single obstacle
+  // must be left behind before it can score a second time.
+  function skim(h, d, r, canScore) {
+    const gap = d - r;
+    if (gap < 6 && gap < (a.danger?.gap ?? 6)) {
+      a.danger = { x: h.x, z: h.z, gap };
+      a.warning = min(1, max(0, (5 - gap) * 0.2));
+    }
+    if (gap > 4.5) {
+      h.close = false;
+      h.paid = false;
+      h.touched = false;
+    }
+    if (gap <= 0) h.touched = true;
+    if (gap > 0 && gap < 1.38 && canScore && !h.paid) h.close = true;
+    if (gap > 1.46 && h.close && !h.paid && !h.touched && canScore) {
+      h.paid = true;
+      win("Frôlé !");
+    }
+  }
+  // The guardian acquires a lead, then commits to a straight charge. During the
+  // warning and the attack there is no tracking. The painted corridor is exact.
+  function hunt(dt, pace, distance, fail) {
+    let h = g.chaser;
+    if (!h) {
+      if (
+        g.escape ||
+        a.since < (a.turbo ? 1.34 : 3.1) ||
+        g.velocity < pace * 0.74 ||
+        (!g.done && !a.turbo) ||
+        distance(g, g.exit) < 14
+      )
+        return;
+      const side = (g.i + g.n + g.falls) % 2 ? 1 : -1;
+      h = g.chaser = {
+        x: g.x - 8 * sin(g.heading) + side * 10 * cos(g.heading),
+        z: g.z - 8 * cos(g.heading) - side * 10 * sin(g.heading),
+        y: g.y,
+        t: 0,
+        mode: "track",
+      };
+      g.escape = 11.6;
+    }
+    h.t += dt;
+    const d = distance(h, g),
+      safe = g.shield > 0 || g.jump > 1.73 || g.climb > 1.6;
+    const zone = g.near && distance(g.near, g) < g.radius + 1;
+    if (h.mode === "track") {
+      const speed = pace * (0.93 + 0.18 * sin(3 * h.t)) + 0.31 * max(0, d - 8);
+      const f = min(1, (dt * speed) / max(0.01, d));
+      h.x += (g.x - h.x) * f;
+      h.z += (g.z - h.z) * f;
+      if (h.t > 0.78 && !zone && d > 4.7 && d < 25) {
+        const lead = 1.53;
+        const tx = g.x + g.vx * lead,
+          tz = g.z + g.vz * lead;
+        const length = hypot(tx - h.x, tz - h.z);
+        if (length > 4) {
+          h.mode = "aim";
+          h.time = 1.12;
+          h.sx = h.x;
+          h.sz = h.z;
+          h.dx = (tx - h.x) / length;
+          h.dz = (tz - h.z) / length;
+          h.length = length + 7;
+          h.velocity = length / 0.41;
+          h.closest = Infinity;
+          event("warn");
+        }
+      }
+      if (d < 1.78 && !safe) return fail("Rattrapé !");
+      if (h.t > 6.8 || d > g.size * 3) g.chaser = null;
+    } else if (h.mode === "aim") {
+      h.time -= dt;
+      if (h.time <= 0) {
+        h.mode = "fire";
+        h.time = 0;
+        h.travel = 0;
+        event("strike");
+      }
+    } else {
+      h.travel = min(h.length, h.travel + h.velocity * dt);
+      h.x = h.sx + h.dx * h.travel;
+      h.z = h.sz + h.dz * h.travel;
+      h.closest = min(h.closest, distance(h, g));
+      if (!safe && distance(h, g) < 1.86) return fail("Charge du gardien !");
+      if (h.travel >= h.length) {
+        if (h.closest < 6) win("Esquive !", true);
+        g.chaser = null;
+      }
+    }
+    h.y = g.dive ? g.y : g.level(h.x, h.z, g.time);
+  }
+  return { reset, pedal, skim, hunt, hit, win, event };
+}
+if (typeof module !== "undefined") module.exports = createThrill;
+
+;
 // World-space platforming. No spline, forward axis, elapsed-time gate or automated steering.
 function createGarden(saved) {
   const { cos, sin, abs, hypot, min, max, exp, PI, atan2 } = Math;
@@ -1746,6 +1962,11 @@ function createGarden(saved) {
     landed: -1,
   };
   pose(g.time);
+  const thrill = (
+    typeof createThrill === "function"
+      ? createThrill
+      : require("./adrenaline.js")
+  )(g);
   function snapshot() {
     return {
       garden: 1,
@@ -1782,17 +2003,20 @@ function createGarden(saved) {
     g.invincible = 1;
     g.stalker = null;
     g.warps++;
+    thrill.reset();
   }
   place(byName[at]);
   function miss(reason) {
     g.falls++;
     g.comboLeft = g.chain = 0;
     place(byName[g.anchor]);
+    thrill.hit();
     g.flash = 0.52;
     say(reason + " · Reprise", 1.55);
     mark();
   }
   function contact(p) {
+    if (g.vy < -8) g.drive.shock = min(0.65, -g.vy / 30);
     g.ground = p;
     g.vy = g.airTime = g.dash = 0;
     g.glide = false;
@@ -1814,6 +2038,7 @@ function createGarden(saved) {
       g.ground = null;
       g.coyote = g.jumpBuffer = 0;
       g.bounces++;
+      g.drive.fuel = min(1, g.drive.fuel + 0.22);
     } else if (p.kind === "veil") {
       const d = p.bit === 1 ? -1 : 1;
       g.secrets |= p.bit;
@@ -1886,13 +2111,15 @@ function createGarden(saved) {
       g.coyote = g.jumpBuffer = 0;
       g.lastPad = null;
     }
+    const factor = thrill.pedal(dt, u, input);
     if (dash && g.ready) {
+      thrill.event("launch");
       const steer = input > 0.14 ? atan2(x, z) : g.heading;
       g.ready = false;
-      g.dash = 0.205;
+      g.dash = 0.184;
       g.dashes++;
-      g.vx = sin(steer) * 20;
-      g.vz = cos(steer) * 20;
+      g.vx = sin(steer) * 24.5;
+      g.vz = cos(steer) * 24.5;
       if (!g.ground) {
         g.vy = max(1.7, g.vy * 0.74);
         chain();
@@ -1901,7 +2128,7 @@ function createGarden(saved) {
     if (!g.dash) {
       const rate = g.ground ? 17 : input ? 8.4 : 5.7;
       const f = 1 - exp(-rate * dt),
-        speed = 8.5 + min(1.3, g.chain * 0.21);
+        speed = factor * (8.5 + min(1.3, g.chain * 0.21));
       g.vx += (x * speed - g.vx) * f;
       g.vz += (z * speed - g.vz) * f;
     }
@@ -1943,6 +2170,13 @@ function createGarden(saved) {
     }
     g.motion += dt * (g.ground ? min(1.8, g.velocity / 4.6) : 0.19);
     if (g.y < -7.5) return miss("Dans les nuages");
+    for (const h of brambles)
+      thrill.skim(
+        h,
+        hypot(h.x - g.x, h.y - g.y - 0.73, h.z - g.z),
+        1.17,
+        g.velocity > 6,
+      );
     if (!g.invincible && !g.dash)
       for (const h of brambles)
         if (hypot(h.x - g.x, h.z - g.z, h.y - g.y - 0.73) < 1.17)
@@ -1969,6 +2203,7 @@ function createGarden(saved) {
       g.stalker = { x: g.x, z: g.z - 10, y: g.y + 1 };
       g.anchor = "nid";
       mark();
+      thrill.event("warn");
       say("Croque-Soleil arrive !", 1.6);
     }
     if (g.stalker) {
@@ -1980,7 +2215,11 @@ function createGarden(saved) {
       if (g.z < 4 || abs(g.x) > 13) g.stalker = null;
       else if (d < 1.53 && !g.dash) return miss("Croque-Soleil !");
       else {
-        const f = min(1, (dt * min(8.7, 6.25 + 0.13 * d)) / max(0.01, d));
+        const f = min(
+          1,
+          (dt * min(10.2, 6.4 + 0.19 * d + 0.67 * sin(g.time * 4))) /
+            max(0.01, d),
+        );
         h.x += dx * f;
         h.z += dz * f;
         h.y += dy * f;
@@ -2548,6 +2787,11 @@ function createExpedition(n, save) {
   const pace = bike ? 15.7 : boat ? 11.2 : surf ? 10 : dive ? 7.2 : 9;
   g.pace = pace;
   g.radius = radius;
+  const thrill = (
+    typeof createThrill === "function"
+      ? createThrill
+      : require("./adrenaline.js")
+  )(g);
   function snapshot() {
     const { i, anchor, time, done, secrets, cuts, falls, hero, peak, seen } = g;
     return {
@@ -2601,6 +2845,7 @@ function createExpedition(n, save) {
     g.holding = g.fly = g.duo = g.chaser = null;
     g.breath = 32;
     g.warps++;
+    thrill.reset();
     g.shield = 2;
   }
   home();
@@ -2615,6 +2860,9 @@ function createExpedition(n, save) {
   updateHazards();
   function miss(msg) {
     home();
+    thrill.hit();
+    g.escape = 8.5;
+    g.cool = g.daze = 0;
     g.falls++;
     say(msg + " · Reprise", 1.75);
     mark();
@@ -2653,7 +2901,7 @@ function createExpedition(n, save) {
       from = { x: g.x, z: g.z, y: g.y };
 
     const distance = dist(from, b);
-    const duration = max(1.38, distance / (secret ? 47 : 38));
+    const duration = max(1.17, distance / (secret ? 59 : 49));
     g.fly = {
       lane,
       from,
@@ -2706,11 +2954,14 @@ function createExpedition(n, save) {
     g.above = dive ? 0 : max(0.1, g.y - ground(g.x, g.z));
     g.heading = f.theta;
     g.velocity = dist(a, b) / f.duration;
+    g.peak = max(g.peak, g.velocity);
     g.rush = 1;
     g.motion += dt * 0.32;
     if (u === 1) {
       g.fly = null;
       g.warps++;
+      g.drive.shock = 0.78;
+      g.drive.flow = 0;
       g.vx = g.vz = g.vy = g.velocity = g.jump = g.airtime = g.above = 0;
       if (abs(f.sway) > 0.8) return miss("Réception hors cible");
       g.impact = 0.42;
@@ -2718,6 +2969,8 @@ function createExpedition(n, save) {
       g.shield = 1.5;
       if (!f.secret) {
         g.cuts |= f.lane.bit;
+        g.drive.fuel = 1;
+        g.drive.locked = false;
         mark();
         say("Raccourci réussi !");
       }
@@ -2888,6 +3141,7 @@ function createExpedition(n, save) {
     const pulse = u.brake && !g.pressed;
     g.pressed = !!u.brake;
     if (g.fly) {
+      thrill.pedal(dt, u, 0);
       cross(dt, x, z);
       return;
     }
@@ -2955,10 +3209,11 @@ function createExpedition(n, save) {
       g.climb = 0;
     }
     const brake = n === 10 && u.b;
-    if (pulse && !dive && !g.cool) {
+    if (pulse && !g.cool && (!dive || force > 0.25)) {
+      thrill.event("launch");
       g.dash = 0.27;
       g.cool = 1.45;
-      g.shield = max(g.shield, 0.37);
+      g.shield = max(g.shield, 0.54);
     }
     const turn = force > 0.1 ? atan2(x, z) - g.heading : 0;
     g.turn = sin(turn);
@@ -2969,6 +3224,13 @@ function createExpedition(n, save) {
       g.boost = 0.6;
       g.skid = 0;
     }
+    const roll = thrill.pedal(
+      dt,
+      u,
+      force,
+      turn,
+      brake || g.holding?.hero === g.hero,
+    );
     const speed =
       pace *
       (g.daze
@@ -2976,14 +3238,20 @@ function createExpedition(n, save) {
         : brake
           ? 0.22
           : g.dash
-            ? 2.16
-            : g.ride
-              ? 1.65
-              : g.boost
-                ? 1.47
-                : surf
-                  ? 0.77
-                  : 1);
+            ? 2.65
+            : g.drive.turbo
+              ? g.ride
+                ? 2.45
+                : g.boost
+                  ? 2.32
+                  : 2.08
+              : g.ride
+                ? 1.8 * roll
+                : g.boost
+                  ? 1.54 * roll
+                  : surf
+                    ? 0.77 * roll
+                    : roll);
     const rate = g.jump
       ? 5.2
       : g.drift
@@ -2995,7 +3263,16 @@ function createExpedition(n, save) {
             : surf
               ? 6.6
               : 12;
-    const f = 1 - exp(-dt * rate);
+    const f =
+      1 -
+      exp(
+        -dt *
+          (g.dash
+            ? max(rate, 10)
+            : force < 0.12 && move > pace * 1.25
+              ? max(rate, 9)
+              : rate),
+      );
     g.vx += (x * speed - g.vx) * f;
     g.vz += (z * speed - g.vz) * f;
     if (surf && g.ride > 0) {
@@ -3026,10 +3303,13 @@ function createExpedition(n, save) {
     for (const p of obstacles) {
       const r = dist(g, p),
         w = p.r + (boat ? 0.93 : 0.38);
+      thrill.skim(p, r, w, move > pace * 1.03 && g.jump < 2.55);
       if (r < w && g.jump < 2.55) {
         const dx = (g.x - p.x) / (r || 1),
           dz = (g.z - p.z) / (r || 1);
         const hit = g.vx * dx + g.vz * dz;
+        if (hit < -pace * 1.55 && !g.shield)
+          return miss("Choc à pleine vitesse !");
         g.x = p.x + dx * w;
         g.z = p.z + dz * w;
         if (hit < 0) {
@@ -3040,6 +3320,7 @@ function createExpedition(n, save) {
     }
     g.velocity = hypot(g.vx, g.vz);
     g.peak = max(g.peak, g.velocity);
+    g.drive.high = max(g.drive.high, g.velocity);
     g.rush = min(1, g.velocity / (pace * 1.32));
     g.lean += (g.turn - g.lean) * min(1, dt * 6);
     if (g.velocity > 0.24) {
@@ -3059,6 +3340,7 @@ function createExpedition(n, save) {
       if (g.jump <= 0) {
         g.jump = g.vy = g.airtime = g.spin = 0;
         g.impact = 0.24;
+        g.drive.shock = 0.41;
         if (g.form !== -1 && (!q || q.i !== g.form || dist(g, q) > radius))
           g.form = -1;
       }
@@ -3070,15 +3352,13 @@ function createExpedition(n, save) {
       if (g.edgeTime > (n === 14 ? 0.38 : 0.175))
         return miss(rooftops ? "Entre les toits" : "À l’eau !");
     }
-    if (!g.shield)
-      for (const h of hazards) {
-        if (
-          hypot(h.x - g.x, h.z - g.z, h.y - g.y - (dive ? 0 : 0.58)) <
-            (boat ? 2.05 : 1.52) &&
-          !(n === 17 && g.boost)
-        )
-          return miss(n === 17 ? "Pris dans les racines" : "Collision");
-      }
+    for (const h of hazards) {
+      const d = hypot(h.x - g.x, h.z - g.z, h.y - g.y - (dive ? 0 : 0.58)),
+        r = boat ? 2.05 : 1.52;
+      if (d < r && !g.shield && !(n === 17 && g.boost))
+        return miss(n === 17 ? "Pris dans les racines" : "Collision");
+      thrill.skim(h, d, r, g.velocity > pace * 0.73);
+    }
     interaction(q, u, dt);
     if (g.climb && (!q || dist(g, q) >= radius)) {
       g.jump = g.climb;
@@ -3086,36 +3366,7 @@ function createExpedition(n, save) {
       g.vy = 0;
     }
     if (g.done === 63 && dist(g, exit) < 4.25) g.status = "won";
-    if (
-      !g.chaser &&
-      pop(g.done) >= 2 &&
-      !g.escape &&
-      dist(g, exit) > 12 &&
-      g.velocity > pace * 0.65 &&
-      g.time > 4
-    ) {
-      g.chaser = {
-        x: g.x - 16 * sin(g.heading),
-        z: g.z - 16 * cos(g.heading),
-        y: g.y,
-        t: 0,
-      };
-      g.escape = 18;
-    }
-    if (g.chaser) {
-      const h = g.chaser;
-      h.t += dt;
-      const d = dist(g, h);
-      const ratio = min(
-        1,
-        (dt * pace * (0.71 + 0.1 * sin(h.t * 2))) / max(0.01, d),
-      );
-      h.x += (g.x - h.x) * ratio;
-      h.z += (g.z - h.z) * ratio;
-      h.y = dive ? g.y : level(h.x, h.z, g.time);
-      if (d < 1.75 && !g.shield && g.jump < 1.7) return miss("Rattrapé !");
-      if (h.t > 7 || d > size * 3) g.chaser = null;
-    }
+    if (g.status === "play") thrill.hunt(dt, pace, dist, miss);
   }
   return { state: g, snapshot, step };
 }
@@ -8588,6 +8839,7 @@ function freeFrame(t, w, h) {
   }
   const intro = state === "intro",
     yaw = g.heading - PI;
+  const pull = quiet || intro || secret ? 0 : g.drive.wind;
   const arc = g.fly ? 4 * g.fly.u * (1 - g.fly.u) : 0;
   const a = secret ? PI + g.fly.theta : offset;
   const r =
@@ -8621,7 +8873,14 @@ function freeFrame(t, w, h) {
       polar(
         r,
         a,
-        max(0.68, (height + lift * 1.44 + arc * (secret ? 0 : 4.8)) * zoom),
+        max(
+          0.68,
+          (height -
+            pull * (wet ? 0.58 : g.gaps ? 0.24 : 0.68) +
+            lift * 1.44 +
+            arc * (secret ? 0 : 4.8)) *
+            zoom,
+        ),
       ),
     );
   // Pull up over crests; move in front of rock outcrops rather than clipping the player.
@@ -8663,11 +8922,17 @@ function freeFrame(t, w, h) {
   }
   if (!secret) target.add(polar(0.92, a + PI));
   camera.aspect = w / h;
-  camera.fov = 54 + cl(h / w - 0.85) * 25 + (quiet ? 0 : g.rush * 9 + arc * 12);
+  camera.fov =
+    54 +
+    cl(h / w - 0.85) * 25 +
+    (quiet ? 0 : g.rush * 6 + pull * 12 + arc * 6 + 4 * g.drive.push);
   camera.near = 0.1;
   camera.updateProjectionMatrix();
   camera.lookAt(target);
-  if (!quiet) camera.rotateZ(-0.046 * g.lean * g.rush);
+  if (!quiet) {
+    camera.rotateZ(-(0.043 + 0.046 * pull) * g.lean * g.rush);
+    camera.rotateX(g.drive.shock * 0.018 * sin(19 * g.drive.shock));
+  }
   camera.updateMatrixWorld();
   sky.position.copy(eye);
   scenery.visible = !secret;
@@ -8765,7 +9030,11 @@ function freeFrame(t, w, h) {
   if (g.chaser) {
     const u = g.chaser;
     guardian.position.set(u.x, u.y + 1.25, u.z);
-    guardian.rotation.set(0, atanHeading(u, g), sin(t * 3) * 0.4);
+    guardian.rotation.set(
+      0,
+      u.mode === "track" ? atanHeading(u, g) : Math.atan2(u.dx, u.dz),
+      sin(t * 3) * 0.4,
+    );
   }
   dangers.forEach((m, i) => {
     const p = g.hazards[i];
@@ -8783,7 +9052,7 @@ function freeFrame(t, w, h) {
   if (gap || !history.length) history.push(record);
   while (
     history.length > 1 &&
-    (history[1].t < t - 0.19 ||
+    (history[1].t < t - min(0.19, 2.25 / max(1, speed)) ||
       history[0].p.clone().applyMatrix4(camera.matrixWorldInverse).z > -3.2)
   )
     history.shift();
@@ -8810,8 +9079,12 @@ function freeFrame(t, w, h) {
       const q = active ? record : prev;
       const p = q.p.clone();
       if (!active && !held) {
-        const f = cl(1 - p.distanceTo(pos) / 2.25);
-        p.add(polar(f * (surf ? 1.72 : 1.16), q.heading + PI / 2));
+        // Keep the partner alongside at speed, without choosing a side from the camera angle.
+        const lateral = surf ? 1.72 : bike ? 1.46 : 1.16;
+        const f = max(cl(1 - p.distanceTo(pos) / 2.25), 0.94 * cl(speed / 8));
+        const side = polar(f * lateral, q.heading + PI / 2);
+        if (!g.gaps || q.above || g.onDeck(p.x + side.x, p.z + side.z))
+          p.add(side);
         if (!g.fly && !q.above && !reef) p.y = g.level(p.x, p.z, now);
       }
       if (held) {
@@ -8872,6 +9145,7 @@ function freeFrame(t, w, h) {
       1,
       V(0, -80),
     );
+  sensations.frame(dt);
   renderer.render(scene, camera);
 }
 function atanSlope() {
@@ -12012,9 +12286,9 @@ function setupExpedition() {
   el("#story").textContent = g.story;
   el("#tips").textContent =
     (matchMedia("(pointer:coarse)").matches
-      ? "Balaie pour tourner. "
-      : "Flèches · A = Espace · B = E · Maj = action · J/L = caméra. ") +
-    "Six cibles dans l’ordre de ton choix, puis le losange. Les chevrons dorés indiquent les raccourcis.";
+      ? "Balaie pour tourner. Tiens la touche violette pour le turbo. "
+      : "Flèches · A = Espace · B = E · Maj maintenue = turbo · J/L = caméra. ") +
+    "Six cibles dans l’ordre de ton choix, puis le losange. Or pour les raccourcis, rouge à esquiver.";
   const old = el("#oldGarden");
   old.textContent = journey.data.check[id]
     ? "Reprendre ma piste V112"
@@ -12031,6 +12305,10 @@ function expeditionResult() {
     "/2 raccourcis · " +
     g.falls +
     " reprises · " +
+    g.drive.count +
+    " esquives et frôlements · Pointe à " +
+    Math.round(g.peak * 3.6) +
+    " km/h · " +
     g.time.toFixed(1) +
     " s" +
     (journey.trial
@@ -12209,6 +12487,17 @@ function drawCompass() {
       near ? "#fffec1" : "#26fbd2",
       "#13585e",
     );
+  }
+  if (g.chaser?.dx != null) {
+    const h = g.chaser;
+    p.strokeStyle = "#ff3859";
+    p.lineWidth = max(5, k * 3.72);
+    p.beginPath();
+    p.moveTo(...place(h));
+    p.lineTo(
+      ...place({ x: h.sx + h.length * h.dx, z: h.sz + h.length * h.dz }),
+    );
+    p.stroke();
   }
   if (g.chaser) mark(...place(g.chaser), 12, "#f4244c", "#ffac73");
   p.save();
@@ -12827,7 +13116,9 @@ function gardenScene({ runCamille, runClara, Miette }) {
     camera.near = 0.15;
     camera.aspect = w / h;
     camera.fov =
-      57 + cl(h / w - 0.83) * 26 + (quiet ? 0 : g.dash * 34 + g.pop * 7);
+      57 +
+      cl(h / w - 0.83) * 26 +
+      (quiet ? 0 : g.dash * 29 + g.pop * 8 + g.drive.wind * 9);
     camera.updateProjectionMatrix();
     camera.lookAt(aim);
     camera.updateMatrixWorld();
@@ -12914,7 +13205,10 @@ function gardenScene({ runCamille, runClara, Miette }) {
     while (follow.length > 1 && follow[1].t < t - 0.24) follow.shift();
     // On a dash towards a zoomed-in camera the follower can be closer
     // than the drawing's projection plane. Shorten her delay in that case.
-    while (follow.length > 1 && follow[0].pos.clone().applyMatrix4(camera.matrixWorldInverse).z > -3.4)
+    while (
+      follow.length > 1 &&
+      follow[0].pos.clone().applyMatrix4(camera.matrixWorldInverse).z > -3.4
+    )
       follow.shift();
     const b = follow[0];
     trails.forEach((stripe, j) => {
@@ -12988,6 +13282,7 @@ function gardenScene({ runCamille, runClara, Miette }) {
       1,
       V(0, -50),
     );
+    sensations.frame(dt);
     renderer.render(scene, camera);
   }
   function hypotOnPad(p, offset, pad) {
@@ -13008,8 +13303,8 @@ function setupGarden() {
   el("#place").textContent += " · Exploration libre";
   el("#story").textContent = g.story;
   el("#tips").textContent = matchMedia("(pointer:coarse)").matches
-    ? "Balaie pour voir derrière toi. A pour sauter, encore A en vol pour foncer. Maintiens B pour planer. Les fleurs te propulsent."
-    : "Flèches ou ZQSD pour courir. Espace pour sauter, encore Espace pour foncer. Tiens E pour planer. Souris ou J / L pour tourner.";
+    ? "Balaie pour voir derrière toi. A pour sauter, encore A en vol pour foncer. Maintiens B pour planer. Tiens Ruée pour le turbo."
+    : "Flèches ou ZQSD pour courir. Espace pour sauter, encore Espace pour foncer. Tiens E pour planer. J / L pour tourner. Tiens Maj pour le turbo.";
   el("#slide").textContent = "Ruée";
   el("#slide").setAttribute("aria-label", "Ruée dans la direction choisie");
   el("#oldGarden").hidden = journey.trial || !journey.data.check[5];
@@ -13024,7 +13319,9 @@ function gardenResult() {
     g.falls +
     " chute" +
     (g.falls === 1 ? "" : "s") +
-    " · " +
+    " · Pointe à " +
+    Math.round(g.peak * 3.6) +
+    " km/h · " +
     g.time.toFixed(1) +
     " s" +
     (journey.trial
@@ -13094,6 +13391,7 @@ function gardenHints() {
   el("#a span").textContent =
     p || g.coyote ? "Saut" : g.ready ? "Ruée" : "Saut";
   el("#b span").textContent = "Planer";
+  el("#slide").textContent = "Ruée";
   el("#slide").classList.toggle("cool", !g.ready);
   el("#b").classList.toggle("lit", !!g.glide);
   el("#toast").hidden = g.time > g.until || !g.note;
@@ -13174,6 +13472,404 @@ function gardenRadar() {
 }
 
 ;
+// The speed effects share the live 3D camera and simulation time. Nothing steers the camera.
+function makeSensations() {
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const pool = document.querySelector("#slip"),
+    pen = pool.getContext("2d");
+  const slide = document.querySelector("#slide"),
+    toast = document.querySelector("#toast");
+  const icy = swim || boat || surf || night;
+  let saved = null,
+    warp = -1,
+    previous = -1,
+    phase = 0,
+    visual = 0;
+  const tail = [],
+    ribbons = [];
+  const trailColors = icy
+    ? [0x27dbff, 0xd3ffff, 0x88ffff]
+    : [0xff8a30, 0xffdb64, 0xfffcd4];
+  function strip(n, material) {
+    const geo = new T.PlaneGeometry(1, 1, 1, n - 1);
+    const mesh = new T.Mesh(geo, material);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    scene.add(mesh);
+    return mesh;
+  }
+  for (let i = 0; i < 3; i++)
+    ribbons.push(
+      strip(
+        22,
+        new T.MeshBasicMaterial({
+          color: trailColors[i],
+          transparent: true,
+          side: T.DoubleSide,
+          depthWrite: false,
+          blending: T.AdditiveBlending,
+        }),
+      ),
+    );
+  // The warning runs on the actual terrain. Its half width equals the attack radius.
+  const band = strip(
+    65,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: T.DoubleSide,
+      uniforms: {
+        timer: { value: 0 },
+        phase: { value: 0 },
+        strike: { value: 0 },
+      },
+      vertexShader:
+        "varying vec2 coord;void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader: `varying vec2 coord;uniform float timer,phase,strike;
+   void main(){
+    float x=abs(coord.x*2.-1.);
+    float dash=fract(coord.y*13.+phase-x*.43);
+    float edge=smoothstep(.86,.95,x);
+    float stripe=smoothstep(.81,.88,dash)*(1.-smoothstep(.93,.99,dash));
+    vec3 col=mix(vec3(.99,.06,.12),vec3(1.,.72,.31),max(edge,stripe*.48)+strike*.15);
+    gl_FragColor=vec4(col,min(.92,.24+.17*timer+.52*edge+.25*stripe+.12*strike));
+   }`,
+    }),
+  );
+  function path(h) {
+    band.visible = !!(h && h.mode !== "track");
+    if (!band.visible) return;
+    const v = band.geometry.attributes.position;
+    const u = band.material.uniforms;
+    u.timer.value = h.mode === "aim" ? cl(1 - h.time / 1.12) : 1;
+    u.phase.value = calm.matches ? 0 : (g.time % 2) * 2.5;
+    u.strike.value = h.mode === "fire" ? 1 : 0;
+    for (let j = 0; j <= 64; j++) {
+      const l = (h.length * j) / 64;
+      for (let k = 0; k < 2; k++) {
+        const w = k ? 1.86 : -1.86;
+        const x = h.sx + h.dx * l + w * h.dz,
+          z = h.sz + h.dz * l - w * h.dx;
+        const y = swim ? g.y - 0.56 : g.level(x, z, g.time) + 0.25;
+        v.setXYZ(j * 2 + k, x, y, z);
+      }
+    }
+    v.needsUpdate = true;
+  }
+  function tails(dt, power) {
+    if (dt > 0) {
+      tail.unshift({ p: V(g.x, g.y, g.z), heading: g.heading, t: g.time });
+      while (
+        tail.length > 1 &&
+        (tail.at(-1).t < g.time - 0.36 || tail.length > 22)
+      )
+        tail.pop();
+    }
+    for (let i = 0; i < 3; i++) {
+      const m = ribbons[i];
+      m.visible = power > 0.18 && tail.length > 2 && !g.fly?.secret;
+      if (!m.visible) continue;
+      m.material.opacity = (i === 1 ? 0.96 : 0.63) * cl(power * 1.35);
+      const v = m.geometry.attributes.position;
+      for (let k = 0; k < 22; k++) {
+        const j = Math.min(k, tail.length - 1),
+          q = tail[j],
+          f = 1 - j / (tail.length - 1);
+        const wide =
+          (boat ? 0.56 : bike ? 0.34 : 0.27) * (i - 1) * (1.36 - 0.36 * f);
+        const lift =
+          (boat ? 0.23 : swim ? 0.08 : bike ? 0.41 : 0.31) +
+          0.17 * i +
+          0.12 * (1 - f);
+        const x = q.p.x + cos(q.heading) * wide,
+          z = q.p.z - sin(q.heading) * wide;
+        const r = f * (0.024 + 0.065 * power);
+        v.setXYZ(2 * k, x, q.p.y + lift - r, z);
+        v.setXYZ(2 * k + 1, x, q.p.y + lift + r, z);
+      }
+      v.needsUpdate = true;
+    }
+  }
+  // One pooled draw call. Stones fall behind the tyre, spray arcs away from
+  // the hull, and air bubbles rise after the swimmers have passed.
+  const grains = Array.from({ length: 96 }, () => ({ age: 1, p: V(), v: V() }));
+  const grit = new T.BufferGeometry(),
+    pts = new T.Float32BufferAttribute(new Float32Array(3 * grains.length), 3);
+  grit.setAttribute("position", pts);
+  const wake = new T.Points(
+    grit,
+    new T.PointsMaterial({
+      depthWrite: false,
+      transparent: true,
+      size: icy ? 0.11 : 0.087,
+      opacity: 0.8,
+      color: icy ? 0xbbfcff : 0xffcb76,
+    }),
+  );
+  wake.frustumCulled = false;
+  wake.visible = false;
+  scene.add(wake);
+  let emitted = 0,
+    slot = 0;
+  function sprayTrail(dt, power, reset) {
+    if (reset) for (const d of grains) d.age = 1;
+    wake.visible = !calm.matches && !garden && !g.fly && state === "play";
+    if (!wake.visible) return;
+    const sideX = cos(g.heading),
+      sideZ = -sin(g.heading);
+    emitted +=
+      dt *
+      (g.above < 0.3 && g.velocity > 3
+        ? power * (icy ? 155 : 98) + (g.drift ? 94 : 0)
+        : 0);
+    while (emitted >= 1) {
+      emitted--;
+      const d = grains[slot];
+      slot = (slot + 1) % grains.length;
+      const s = R() < 0.5 ? 1 : -1,
+        offset = s * (boat ? 0.41 : surf ? 0.2 : 0.059);
+      const behind = boat ? 0.65 : bike ? -0.53 : -0.27;
+      const spread = s * (1 + R() * 3.3);
+      d.p.set(
+        g.x + sideX * offset - sideZ * behind,
+        g.y + 0.13,
+        g.z + sideZ * offset + sideX * behind,
+      );
+      d.v.set(
+        g.vx * 0.12 + sideX * spread,
+        swim ? rand(0.62, 2.1) : rand(1.35, icy ? 5.3 : 3.85),
+        g.vz * 0.12 + sideZ * spread,
+      );
+      d.age = 0;
+    }
+    let n = 0;
+    for (const d of grains) {
+      if (d.age > 0.48) continue;
+      d.age += dt;
+      if (!swim) d.v.y -= dt * 18;
+      d.p.addScaledVector(d.v, dt);
+      pts.setXYZ(n++, d.p.x, d.p.y, d.p.z);
+    }
+    grit.setDrawRange(0, n);
+    pts.needsUpdate = true;
+  }
+  function frame(dt) {
+    const a = g.drive,
+      h = g.chaser;
+    const reset = saved !== g || warp !== g.warps || g.time - previous > 0.38;
+    if (reset) {
+      tail.length = 0;
+      visual = 0;
+      saved = g;
+      warp = g.warps;
+    }
+    previous = g.time;
+    path(h);
+    const power = calm.matches
+      ? 0
+      : cl((a.wind - 0.2) * 1.24 + (g.dash ? 0.28 : 0) + a.push * 0.35);
+    tails(dt, power);
+    sprayTrail(dt, power, reset);
+    if (state !== "play") return;
+    const ww = innerWidth,
+      hh = innerHeight;
+    const scale = min(1, 1100 / ww);
+    if (
+      pool.width !== Math.round(ww * scale) ||
+      pool.height !== Math.round(hh * scale)
+    ) {
+      pool.width = Math.round(ww * scale);
+      pool.height = Math.round(hh * scale);
+    }
+    const w = pool.width,
+      y = pool.height;
+    pen.clearRect(0, 0, w, y);
+    visual += (power - visual) * (1 - Math.exp(-dt * 12));
+    const chase = h || g.stalker;
+    const lock = h && h.mode !== "track";
+    const risk = lock
+      ? 1
+      : max(
+          a.warning * 0.72,
+          chase ? cl(1 - Math.hypot(g.x - chase.x, g.z - chase.z) / 12) : 0,
+          a.shock > 0.65 ? a.shock : 0,
+        );
+    if (visual > 0.03 || risk > 0.04) {
+      pen.save();
+      pen.scale(w, y);
+      const fog = pen.createRadialGradient(0.5, 0.51, 0.28, 0.5, 0.5, 0.65);
+      fog.addColorStop(0, "#00000000");
+      fog.addColorStop(
+        1,
+        risk > 0.18
+          ? "rgba(232,19,51," + risk * 0.52 + ")"
+          : "rgba(3,26,54," + visual * 0.41 + ")",
+      );
+      pen.fillStyle = fog;
+      pen.fillRect(0, 0, 1, 1);
+      pen.restore();
+    }
+    if (visual > 0.06 && !calm.matches) {
+      phase = (phase + dt * (0.74 + 1.6 * visual)) % 1000;
+      const heading = g.fly?.theta ?? g.heading;
+      const yaw = g.fly?.secret ? PI + heading : offset;
+      const side = sin(heading - yaw),
+        forward = -cos(heading - yaw);
+      pen.save();
+      for (let i = 0; i < 68; i++) {
+        const t = (phase * (1 + (i % 5) * 0.11) + i * 0.618034) % 1,
+          theta = i * 2.399963;
+        const u = cos(theta),
+          v = sin(theta),
+          rim = 1 / max(abs(u), abs(v));
+        const d = (0.25 + 0.29 * t + 0.05 * sin(i * 1.66)) * rim;
+        const x0 = w * (0.5 + u * d),
+          y0 = y * (0.49 + v * d);
+        const dx = u * forward - side * 1.3,
+          dy = (v + 0.22) * forward;
+        const len = (0.019 + 0.127 * visual) * (0.4 + t * 0.6);
+        pen.globalAlpha = visual * sin(PI * t) * (0.45 + 0.22 * sin(i));
+        pen.fillStyle = i % 4 ? "#fffcef" : icy ? "#52efff" : "#ffba3d";
+        const q = ((i % 3) + 1) * 0.00096 * min(w, y);
+        pen.beginPath();
+        pen.moveTo(x0, y0);
+        pen.lineTo(x0 + len * w * dx + q * dy, y0 + len * y * dy - q * dx);
+        pen.lineTo(x0 + len * w * dx - q * dy, y0 + len * y * dy + q * dx);
+        pen.fill();
+      }
+      pen.restore();
+    }
+    // The approach pointer remains readable when the guardian is off screen.
+    const source = chase || (a.warning > 0.48 && a.danger);
+    if (source && !g.fly) {
+      const theta = Math.atan2(source.x - g.x, g.z - source.z) + offset;
+      pen.save();
+      pen.translate(w * 0.5, y * 0.52);
+      pen.rotate(theta);
+      pen.translate(0, -min(w, y) * 0.29);
+      pen.fillStyle = lock ? "#ff3857" : "#ffad38";
+      pen.strokeStyle = "#502034";
+      pen.lineWidth = 2;
+      pen.beginPath();
+      pen.moveTo(0, -11);
+      pen.lineTo(13, 6);
+      pen.lineTo(0, 2);
+      pen.lineTo(-13, 6);
+      pen.closePath();
+      pen.fill();
+      pen.stroke();
+      pen.restore();
+    }
+    driveSound(a);
+  }
+  function hints() {
+    const a = g.drive,
+      h = g.chaser;
+    slide.style.setProperty("--tank", Math.round(100 * a.fuel) + "%");
+    slide.classList.toggle("boosting", a.turbo);
+    slide.classList.toggle("low", a.locked);
+    if (a.turbo) slide.textContent = "Turbo";
+    else if (a.locked && !g.atPad && !swim)
+      slide.textContent = a.held ? "Relâche" : "Recharge";
+    const alert = h && h.mode !== "track",
+      bonus = g.time < a.until;
+    toast.classList.toggle("pounce", !!alert);
+    toast.classList.toggle("skim", !alert && bonus);
+    if (alert) {
+      toast.hidden = false;
+      toast.textContent =
+        h.mode === "fire"
+          ? "Esquive !"
+          : "Sors du rouge · " +
+            max(0.1, h.time).toFixed(1).replace(".", ",") +
+            " s";
+    } else if (bonus && (!g.note || g.until < g.time || a.until > g.until)) {
+      toast.hidden = false;
+      toast.textContent = a.reward;
+    }
+  }
+  // Filtered air, spray and short impacts. Only the existing sound switch enables them.
+  let ctx,
+    volume,
+    noise,
+    flow,
+    filter,
+    lastSound = -1,
+    muted = true;
+  function sound(enable) {
+    muted = !enable;
+    if (!enable) {
+      if (volume) volume.gain.setTargetAtTime(0, ctx.currentTime, 0.018);
+      return;
+    }
+    try {
+      if (!ctx) {
+        const Engine = window.AudioContext || window.webkitAudioContext;
+        if (!Engine) return;
+        ctx = new Engine();
+        noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+        const samples = noise.getChannelData(0);
+        for (let j = 0; j < samples.length; j++)
+          samples[j] = Math.random() * 2 - 1;
+        volume = ctx.createGain();
+        volume.connect(ctx.destination);
+        filter = ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 350;
+        flow = ctx.createGain();
+        flow.gain.value = 0;
+        const wind = ctx.createBufferSource();
+        wind.buffer = noise;
+        wind.loop = true;
+        wind.connect(filter).connect(flow).connect(volume);
+        wind.start();
+      }
+      ctx.resume().catch(() => {});
+      volume.gain.setTargetAtTime(0.62, ctx.currentTime, 0.025);
+      lastSound = g.drive.serial;
+    } catch {
+      muted = true;
+    }
+  }
+  function driveSound(a) {
+    if (!ctx || muted) return;
+    const t = ctx.currentTime;
+    filter.frequency.setTargetAtTime(
+      (swim ? 144 : 340) + a.wind * (icy ? 970 : 1650),
+      t,
+      0.08,
+    );
+    flow.gain.setTargetAtTime(a.wind * (swim ? 0.19 : 0.115), t, 0.045);
+    if (a.serial === lastSound) return;
+    lastSound = a.serial;
+    const playNoise = (delay, seconds, lo, hi, strength) => {
+      const f = ctx.createBiquadFilter(),
+        gain = ctx.createGain(),
+        src = ctx.createBufferSource();
+      src.buffer = noise;
+      f.type = "lowpass";
+      f.frequency.setValueAtTime(lo, t + delay);
+      f.frequency.exponentialRampToValueAtTime(hi, t + delay + seconds);
+      gain.gain.setValueAtTime(0, t + delay);
+      gain.gain.linearRampToValueAtTime(strength, t + delay + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + delay + seconds);
+      src.connect(f).connect(gain).connect(volume);
+      src.start(t + delay);
+      src.stop(t + delay + seconds);
+    };
+    if (a.sound === "warn") {
+      playNoise(0, 0.29, 320, 135, 0.95);
+      playNoise(0.26, 0.26, 410, 110, 0.92);
+    } else if (a.sound === "hit") playNoise(0, 0.51, 1440, 60, 0.85);
+    else if (a.sound === "strike") playNoise(0, 0.47, 3400, 144, 0.57);
+    else if (a.sound === "pass") playNoise(0, 0.34, 2300, 450, 0.42);
+    else playNoise(0, 0.36, 1760, 180, 0.34);
+  }
+  return { frame, hints, sound };
+}
+const sensations = garden || free ? makeSensations() : null;
+
+;
 const el = (q) => document.querySelector(q),
   dialog = el("dialog");
 const pad = (n) => String(n).padStart(2, "0"),
@@ -13216,7 +13912,8 @@ let stickId = null,
   dx = 0,
   dy = 0,
   tapA = false,
-  tapB = false;
+  tapB = false,
+  tapSlide = false;
 const url = (n) => "?n=" + n;
 const who = (i) => (i ? "Clara" : "Camille");
 function warning() {
@@ -13229,8 +13926,9 @@ function audio() {
   document.querySelectorAll(".audio").forEach((button) => {
     button.textContent = on ? "♫" : "×";
     button.setAttribute("aria-pressed", String(on));
-    button.title = on ? "Couper la musique" : "Activer la musique";
+    button.title = on ? "Couper le son" : "Activer le son";
   });
+  sensations?.sound(on && state === "play");
   if (!on || state !== "play") music.pause();
   else music.play().catch(() => {});
 }
@@ -13338,7 +14036,7 @@ function clear() {
   holds.clear();
   stickId = null;
   dx = dy = 0;
-  tapA = tapB = false;
+  tapA = tapB = tapSlide = false;
   knob.style.transform = "";
   for (const s of ["#a", "#b", "#slide"]) el(s).classList.remove("down");
 }
@@ -13355,7 +14053,10 @@ function enter() {
     g.until = g.time + 4;
   }
   el("#trail").hidden = el("#slide").hidden = el("#line").hidden = home;
-  if (garden || free) el("#line").hidden = true;
+  if (garden || free) {
+    el("#line").hidden = true;
+    el("#slip").hidden = false;
+  }
   if (!home) hints();
   el("#stick").hidden = el("#pad").hidden = el("#status").hidden = home;
   audio();
@@ -13469,6 +14170,7 @@ el("#resetCam").onclick = centerCamera;
 function press(action) {
   if (action === "a") tapA = true;
   else if (action === "b") tapB = true;
+  else if (action === "slide" && sensations) tapSlide = true;
 }
 for (const action of ["a", "b", "slide"]) {
   const button = el("#" + action);
@@ -13581,14 +14283,23 @@ function input() {
     y: dy || keyState("ArrowUp", "KeyW") - keyState("ArrowDown", "KeyS"),
     a: down.includes("a") || keys.has("Space"),
     b: down.includes("b") || keys.has("KeyE"),
-    brake: down.includes("slide") || !!keyState("ShiftLeft", "ShiftRight"),
+    brake:
+      tapSlide ||
+      down.includes("slide") ||
+      !!keyState("ShiftLeft", "ShiftRight"),
     A: tapA,
     B: tapB,
   };
 }
 function hints() {
-  if (free) return expeditionHints();
-  if (garden) return gardenHints();
+  if (free) {
+    expeditionHints();
+    return sensations.hints();
+  }
+  if (garden) {
+    gardenHints();
+    return sensations.hints();
+  }
   const q = g.tasks[g.i];
   const k = q?.kind,
     d = q ? q.s - g.s : 0;
@@ -13843,7 +14554,7 @@ function tick(delta) {
       simulation.step(dt, controls);
       delta -= dt;
       elapsed += dt;
-      controls.A = controls.B = tapA = tapB = false;
+      controls.A = controls.B = tapA = tapB = tapSlide = false;
       if (g.i !== idx) {
         const point = simulation.snapshot();
         if (point && point.i !== resumePoint?.i) {

@@ -202,7 +202,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   let request = 0,
     attempts = 0;
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build !== "113" || confirmed) return;
+    if (e.data?.build !== "114" || confirmed) return;
     if (e.data.assetError)
       indicator.textContent =
         "Installation interrompue · Rouvre le jeu en ligne";
@@ -224,9 +224,9 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
       if (token !== request || worker !== navigator.serviceWorker.controller)
         return;
       clearTimeout(retry);
-      confirmed = data.build === "113" && data.complete ? worker : null;
+      confirmed = data.build === "114" && data.complete ? worker : null;
       indicator.textContent =
-        data.build === "113" && data.complete
+        data.build === "114" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };
