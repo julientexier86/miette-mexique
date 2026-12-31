@@ -328,20 +328,199 @@ function layout(n) {
 if (typeof module !== "undefined") module.exports = layout;
 
 ;
+// The course is measured along the main line. Integrate its heading once in
+// metres so simulation, rendering, shortcuts and camera all use the same path.
+function landscape(n, original) {
+  const { pace, legs } = original,
+    cacheKey = n;
+  if (!landscape.maps) landscape.maps = new Map();
+  if (landscape.maps.has(cacheKey)) return landscape.maps.get(cacheKey);
+  const profiles = [
+    null,
+    // mean bend spacing, heading amplitude, vertical amplitude, grade, shortcut sides
+    [80, 0.86, 4.8, 0, "RLR"],
+    [67, 0.94, 3.8, -0.012, "LRL"],
+    [92, 1.03, 5.3, 0.018, "RRL"],
+    [134, 1.09, 8.5, -0.066, "LRR"],
+    [79, 0.97, 4.1, 0.008, "RLL"],
+    [74, 0.89, 4.7, 0.095, "LLR"],
+    [112, 0.94, 3.9, 0, "LRL"],
+    [97, 1.04, 4.3, 0, "RLR"],
+    [70, 0.89, 3.3, 0, "RLL"],
+    [104, 1.06, 2.4, -0.115, "RRL"],
+    [90, 0.96, 2.1, -0.068, "LLR"],
+    [73, 0.86, 3.4, 0.015, "LRL"],
+    [72, 1.01, 4.1, -0.01, "RLR"],
+    [75, 0.94, 3.2, 0, "LRR"],
+    [77, 1.02, 4.6, -0.015, "RLL"],
+    [101, 1.04, 3.9, -0.04, "LLR"],
+    [92, 1, 2.6, -0.059, "RRL"],
+    [74, 0.9, 4.4, 0.072, "LRL"],
+    [90, 0, 0, 0, ""],
+  ];
+  const [interval, amp, rise, grade, sides] = profiles[n];
+  const tau = Math.PI * 2,
+    clamp = (x) => Math.min(1, Math.max(0, x)),
+    smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+  const tasks = [],
+    branches = [],
+    oldIndex = [0];
+  let added = 0;
+  const breaks = [0.12, 0.46, 0.74].map((v) =>
+    Math.max(2, Math.round(v * original.tasks.length)),
+  );
+  for (const [i, t] of original.tasks.entries()) {
+    if (i >= breaks[branches.length] && !["roots", "shard"].includes(t.kind)) {
+      const j = branches.length,
+        side = sides[j] === "R" ? 1 : -1;
+      const span = Math.round(Math.max(53, pace * 6.45) + [0, 9, 4][j]);
+      const runIn = Math.ceil(2.4 * pace),
+        runOut = Math.ceil(1.5 * pace);
+      const a = tasks.at(-1).s + runIn,
+        b = a + span,
+        m = a + Math.floor(span / 2);
+      const branch = {
+        a,
+        b,
+        m,
+        side,
+        span,
+        land: m + Math.round(Math.min(span * 0.29, pace * 1.72)),
+        number: j,
+      };
+      branches.push(branch);
+      tasks.push({ kind: "spring", s: m, x: 0, branch });
+      added += runIn + span + runOut;
+    }
+    tasks.push({ ...t, s: t.s + added });
+    oldIndex.push(tasks.length);
+  }
+  const end = original.end + added,
+    limit = original.limit + (n === 19 ? 0 : Math.ceil((1.45 * added) / pace));
+  for (const q of tasks) q.section = Math.floor((q.s * 5) / end);
+  const lip = (tasks.find((q) => q.kind === "falls")?.s ?? 72) + 1;
+  const pad = 96,
+    size = end + 2 * pad + 1,
+    rows = new Float32Array(size * 4);
+  function bearing(s) {
+    if (s < 0 || s > end) return 0;
+    let fade = smooth(s / 14) * smooth((end - s) / 18);
+    for (const f of branches) {
+      if (s >= f.a && s <= f.b)
+        return (
+          -f.side *
+          (1.105 + 0.052 * f.number) *
+          Math.sin((tau * (s - f.a)) / f.span)
+        );
+      fade *= smooth((Math.max(f.a - s, s - f.b) - 2) / (interval * 0.21));
+    }
+    const z = (tau * s) / interval;
+    return (
+      fade *
+      amp *
+      (0.86 * Math.sin(z + 0.45 * Math.sin(z * 0.39) + n * 1.74) +
+        0.23 * Math.sin(0.53 * z + n))
+    );
+  }
+  function altitude(s) {
+    s = clamp(s / (end || 1)) * end;
+    let p = (tau * s) / (interval * 1.25);
+    let h =
+      rise * (0.83 * Math.sin(p + n * 0.86) + 0.35 * Math.cos(p * 1.67)) +
+      grade * s;
+    for (const f of branches) {
+      // The launch overlooks a lower landing. Blend out before the next district.
+      h +=
+        Math.min(4.8, pace * 0.45) *
+        (smooth((s - f.a + 18) / 18) -
+          1.9 * smooth((s - f.a) / f.span) +
+          0.9 * smooth((s - f.b) / 24));
+    }
+    return h;
+  }
+  let X = 0,
+    Z = pad;
+  const baseY = altitude(0);
+  for (let i = 0; i < size; i++) {
+    const s = i - pad,
+      k = i * 4;
+    rows[k] = X;
+    rows[k + 1] = altitude(s) - baseY;
+    rows[k + 2] = Z;
+    rows[k + 3] = bearing(s);
+    X += Math.sin(bearing(s + 0.5));
+    Z -= Math.cos(bearing(s + 0.5));
+  }
+  function at(s, key) {
+    const l = Math.max(0, Math.min(size - 1.00001, s + pad)),
+      i = Math.floor(l),
+      k = i * 4 + key;
+    return rows[k] + (rows[k + 4] - rows[k]) * (l - i);
+  }
+  function sample(s, x = 0, y = 0) {
+    const h = at(s, 3),
+      r = Math.max(-5, Math.min(5, x));
+    return {
+      x: at(s, 0) + x + (Math.cos(h) - 1) * r,
+      y: at(s, 1) + y,
+      z: at(s, 2) + Math.sin(h) * r,
+      h,
+    };
+  }
+  const road = {
+    rows,
+    pad,
+    size,
+    sample,
+    at,
+    grade: (s) => (at(s + 1, 1) - at(s - 1, 1)) / 2,
+    curve: (s) => (at(s + 2, 3) - at(s - 2, 3)) / 4,
+  };
+  for (const f of branches) {
+    const a = sample(f.a),
+      b = sample(f.b);
+    f.chord = Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  const result = {
+    end,
+    limit,
+    pace,
+    tasks,
+    legs,
+    lip,
+    road,
+    branches,
+    oldIndex,
+  };
+  landscape.maps.set(cacheKey, result);
+  return result;
+}
+if (typeof module !== "undefined") module.exports = landscape;
+
+;
 // The race simulation is independent of the renderer and the camera.
 function createRun(n, resume) {
   const is = (...levels) => levels.includes(n);
   const swimming = is(2, 13),
     surfing = is(7, 8),
     paddling = is(10, 11, 16, 17);
+  const chart = (
+    typeof layout === "function" ? layout : require("./courses.js")
+  )(n);
   const {
     end,
+    road,
+    branches,
+    oldIndex,
     limit,
     pace: basePace,
     tasks,
     legs,
     lip,
-  } = (typeof layout === "function" ? layout : require("./courses.js"))(n);
+  } = (typeof landscape === "function" ? landscape : require("./trail.js"))(
+    n,
+    chart,
+  );
   const bound = is(9, 14, 18)
     ? 1.61
     : is(1, 7, 8)
@@ -448,14 +627,24 @@ function createRun(n, resume) {
     ],
   ];
   const [story, buttonA, buttonB] = profiles[n];
-  if (resume?.legacy) {
+  if (resume?.legacy || resume?.previous) {
     const count = [0, 3, 3, 5, 6, 3, 4, 4, 3, 6, 8, 7, 2, 3, 4, 3, 6, 6, 3][n];
-    let i = Math.floor((tasks.length * resume.i) / count);
+    let i =
+      oldIndex[
+        resume.legacy
+          ? Math.floor((chart.tasks.length * resume.i) / count)
+          : resume.i
+      ] || 0;
     if (tasks[i]?.kind === "roots") i--;
     resume = {
       i,
       hero: resume.hero,
-      time: basePace ? (tasks[i - 1]?.s || 0) / basePace : 0,
+      time:
+        resume.previous && !resume.legacy
+          ? resume.time
+          : basePace
+            ? (tasks[i - 1]?.s || 0) / basePace
+            : 0,
     };
   }
   const valid =
@@ -465,10 +654,27 @@ function createRun(n, resume) {
     resume.i <= tasks.length;
   const start = valid ? resume.i : 0;
   const entry = (i) =>
-    i ? Math.min(tasks[i - 1].s + 3, (tasks[i]?.s ?? end) - 5) : 0;
+    i
+      ? Math.min(
+          (tasks[i - 1].branch
+            ? resume?.lastCut
+              ? tasks[i - 1].branch.b
+              : tasks[i - 1].branch.land
+            : tasks[i - 1].s) + 3,
+          (tasks[i]?.s ?? end) - 5,
+        )
+      : 0;
   const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
   const state = {
     n,
+    road,
+    branches,
+    leap: null,
+    armed: false,
+    impact: 0,
+    cuts: valid ? Math.max(0, Math.min(3, resume.cuts | 0)) : 0,
+    lastCut: !!(valid && resume.lastCut),
+    turn: 0,
     tasks,
     limit,
     end,
@@ -551,7 +757,64 @@ function createRun(n, resume) {
     // Restart beyond a completed obstacle. A charge and its roots are one section.
     const i = tasks[g.i - 1]?.kind === "charge" ? g.i - 1 : g.i;
     if (!i) return null;
-    return { i, time: g.time, hero: g.hero, peak: g.peak };
+    return {
+      i,
+      time: g.time,
+      hero: g.hero,
+      peak: g.peak,
+      cuts: g.cuts,
+      lastCut: g.lastCut,
+    };
+  }
+  function takeoff(f, cut) {
+    const from = cut ? f.a : f.m,
+      to = cut ? f.b : f.land;
+    const distance = cut ? f.chord : to - from;
+    const duration = cut
+      ? Math.max(2.28, Math.min(3.35, distance / (basePace * 1.78)))
+      : 1.39;
+    g.s = from;
+    g.leap = {
+      cut,
+      from,
+      to,
+      distance,
+      duration,
+      u: 0,
+      origin: g.x,
+      height:
+        (cut ? 8.6 : 4.7) +
+        f.number * 0.74 +
+        (swimming ? 2.45 : n === 4 ? 1.15 : 0),
+    };
+    g.armed = false;
+    g.spin = g.jump = g.flight = 0;
+    g.queuedUntil = 0;
+    g.velocity = g.v = distance / duration;
+    g.rush = 1;
+  }
+  function soar(dt, x) {
+    const l = g.leap;
+    l.u = Math.min(1, l.u + dt / l.duration);
+    const u = l.u;
+    g.s = l.from + u * (l.to - l.from);
+    g.x = clamp(g.x + x * dt * 2, -bound, bound);
+    g.peak = Math.max(g.peak, g.velocity);
+    g.motion += dt * 1.65;
+    g.strokes += dt * 0.32;
+    if (u < 1) return;
+    g.leap = null;
+    g.lastCut = l.cut;
+    if (l.cut) g.cuts++;
+    g.v = Math.min(g.velocity, basePace * 1.76);
+    g.impact = 0.66;
+    g.steer = 0;
+    pass();
+    note(
+      l.cut
+        ? "Raccourci · −" + Math.round(l.to - l.from - l.distance) + " m"
+        : "Réception réussie !",
+    );
   }
   function step(dt, input) {
     if (g.status !== "play" || n === 19) return;
@@ -567,6 +830,11 @@ function createRun(n, resume) {
             ? "La barge a pris le large."
             : "Temps écoulé.",
       );
+      return;
+    }
+    g.impact = Math.max(0, g.impact - dt);
+    if (g.leap) {
+      soar(dt, clamp(x, -1, 1));
       return;
     }
     const q = tasks[g.i],
@@ -589,6 +857,9 @@ function createRun(n, resume) {
       "roots",
     ].includes(k);
     const running = surfing && !g.rowing;
+    const branch = q?.branch;
+    const curvature = road.curve(g.s);
+    g.turn = clamp(curvature * basePace * 1.36, -1, 1);
     g.burst = Math.max(0, g.burst - dt);
     g.cue = Math.max(basePace * 0.94, g.velocity * 0.8);
     g.boost = Math.max(0, g.boost - dt);
@@ -605,21 +876,42 @@ function createRun(n, resume) {
     const steer = clamp(x, -1, 1);
     g.steer += (steer - g.steer) * Math.min(1, 12 * dt);
     g.x = clamp(
-      g.x + steer * dt * (paddling || surfing || n === 4 ? 5.8 : 4.15),
+      g.x +
+        steer * dt * (paddling || surfing || n === 4 ? 5.8 : 4.15) -
+        dt *
+          g.turn *
+          Math.min(1.4, g.velocity / basePace) *
+          (n === 4 && b ? 0.32 : 0.76),
       -bound,
       bound,
     );
-    if (n === 2)
+    if (
+      branch &&
+      g.armed &&
+      Math.min(Math.abs(distance), Math.abs(g.s - branch.a)) > basePace * 3
+    )
+      g.armed = false;
+    if (branch && A) {
+      if (
+        g.s < branch.a &&
+        branch.a - g.s <= g.cue * 1.25 &&
+        g.x * branch.side >= 0.62
+      )
+        g.armed = true;
+      if (distance <= g.cue * 1.25) g.armed = true;
+    }
+    if (n === 2 && branch) g.depth *= Math.exp(-dt * 3.2);
+    if (n === 2 && !branch)
       g.depth = clamp(
         g.depth + ((a ? 1 : 0) - (b ? 1 : 0)) * dt * 2.35,
         -1.35,
         1.83,
       );
-    if ((n === 13 || is(10, 11)) && A) g.boost = 1.36;
+    if (!branch && (n === 13 || is(10, 11)) && A) g.boost = 1.36;
     if (n === 4 && b) g.drifting = true;
     else g.drifting = false;
     if (n === 13 && B) g.sonar = 1.7;
-    if (is(12, 15) && A) g.hero = 1 - g.hero;
+    if (!branch && is(12, 15) && A) g.hero = 1 - g.hero;
     if (k === "lens" && reach && A) g.opened = g.time;
     g.phase = g.opened < 0 ? 0 : (g.time - g.opened) % 1.95;
     if (k === "lens" && g.opened >= 0 && !reach) g.opened = -1;
@@ -665,10 +957,16 @@ function createRun(n, resume) {
         0.035 * g.section +
         0.36 * waveSpeed +
         0.5 * Math.min(1, g.burst / 0.86));
+    // Carry speed downhill. Cutting towards the inside shortens the racing line.
+    pace *=
+      1 +
+      clamp(-road.grade(g.s) * 0.43, -0.14, 0.24) +
+      clamp(g.x * curvature * 0.72, -0.105, 0.105);
     if (g.boost > 0) pace += basePace * 0.39;
     if (is(10, 11) && b) pace *= 0.36;
     if (n === 3 && b) pace *= 1.38;
     if (n === 4 && b) pace *= 0.83;
+    pace = Math.min(pace, basePace * 2.99);
     let target = running ? pace * (0.84 + 0.16 * throttle) : throttle * pace;
     if (g.flight > 0) target = Math.max(target, g.minAirSpeed, pace);
     if (n === 10 && g.s >= lip - 1 && g.s < lip + 13) target = 15.6;
@@ -680,7 +978,28 @@ function createRun(n, resume) {
     }
     g.v += (target - g.v) * Math.min(1, dt * 14);
     const previous = g.s;
-    g.s = clamp(g.s + g.v * dt, g.i ? Math.min(g.s, tasks[g.i - 1].s) : 0, end);
+    const last = tasks[g.i - 1];
+    const floor = last?.branch
+      ? g.lastCut
+        ? last.branch.b
+        : last.branch.land
+      : last?.s || 0;
+    g.s = clamp(g.s + g.v * dt, Math.min(g.s, floor), end);
+    if (branch) {
+      if (previous < branch.a && g.s >= branch.a) {
+        if (g.armed && g.x * branch.side >= 0.62) {
+          takeoff(branch, true);
+          return;
+        }
+        g.armed = false;
+      }
+      if (g.s >= branch.m) {
+        if (!g.armed)
+          return fail("Tremplin manqué. Appuie sur A au tremplin turquoise.");
+        takeoff(branch, false);
+        return;
+      }
+    }
     if (!timed && !chase && q) g.s = Math.min(g.s, q.s);
     const speed = Math.max(0, (g.s - previous) / dt);
     g.velocity += (speed - g.velocity) * (1 - Math.exp(-dt * 12));
@@ -700,6 +1019,7 @@ function createRun(n, resume) {
       }
       return;
     }
+    if (branch) return;
     if (timed) {
       if (g.s >= q.s && !(g.flight > 0 && g.action === k)) {
         fail(
@@ -932,7 +1252,7 @@ if(swim||night||sunset){
  mat.fragmentShader=mat.fragmentShader.replace("vec3(1.,.69,.38)",swim?"vec3(.002,.12,.19)":night?"vec3(.33,.13,.30)":"vec3(1.,.38,.13)").replace("vec3(.096,.41,.76)",swim?"vec3(.03,.61,.68)":night?"vec3(.007,.009,.067)":"vec3(.18,.083,.32)")
  if(night)mat.fragmentShader=mat.fragmentShader.replace("vec3(1.,.52,.118)","vec3(.33,.49,.86)").replace("gl_FragColor", "vec3 p=floor(v*390.);c+=smoothstep(.998,1.,fract(sin(dot(p,vec3(73.,56.,21.)))*29843.))*smoothstep(.01,.29,h);gl_FragColor")
 }
-const track=(s)=>id===6?.024*s+.4*sin(tau*s/40):id===18?.011*s:bike?.64*sin(tau*s/30)+.9*sin(tau*s/60):0
+const track=s=>id===18?.011*s:0
 const waterline=swim?4.8:dock?-1.12:id===18?-2:0
 const fx=[]
 let simulation=createRun(id,journey.saved),g=simulation.state
@@ -949,6 +1269,87 @@ if(!swim&&id!==10){
 }
 
 ;
+// x is lateral and -z measures distance along the trail. Keep a single immutable
+// metre table, shared between collision/flight calculations and vertex placement.
+const routeMap = g.road;
+const trailTexture = new T.DataTexture(
+  routeMap.rows,
+  routeMap.size,
+  1,
+  T.RGBAFormat,
+  T.FloatType,
+);
+trailTexture.needsUpdate = true;
+const along = (s, x = 0, y = 0) => {
+  const p = routeMap.sample(s, x, y);
+  return V(p.x, p.y, p.z);
+};
+const trailShader = `
+uniform sampler2D roadPath;
+vec3 toTerrain(vec3 p){
+ float i=clamp(-p.z+${routeMap.pad}.0,0.,${routeMap.size - 1}.0);
+ vec2 uv=vec2((floor(i)+.5)/${routeMap.size}.0,.5);
+ vec4 a=mix(texture2D(roadPath,uv),texture2D(roadPath,uv+vec2(1./${routeMap.size}.0,0.)),fract(i));
+ float r=clamp(p.x,-5.,5.);
+ return a.xyz+vec3(p.x+(cos(a.w)-1.)*r,p.y,sin(a.w)*r);
+}
+`;
+const bentMaterials = new WeakSet();
+function followTrail(objects) {
+  if (home) return;
+  for (const root of objects)
+    root.traverse((o) => {
+      if (!o.material || o.material.isShaderMaterial) return;
+      o.frustumCulled = false;
+      const mat = o.material;
+      if (bentMaterials.has(mat)) return;
+      bentMaterials.add(mat);
+      const modify = mat.onBeforeCompile,
+        key = mat.customProgramCacheKey();
+      mat.customProgramCacheKey = () => key + "-trail";
+      mat.onBeforeCompile = function (shader, renderer) {
+        modify.call(this, shader, renderer);
+        shader.uniforms.roadPath = { value: trailTexture };
+        shader.vertexShader =
+          trailShader +
+          shader.vertexShader
+            .replace(
+              "#include <project_vertex>",
+              "vec4 mvPosition=viewMatrix*vec4(toTerrain((modelMatrix*vec4(transformed,1.)).xyz),1.);gl_Position=projectionMatrix*mvPosition;",
+            )
+            .replace(
+              "modelViewMatrix * vec4( 0.0, 0.0, 0.0, 1.0 )",
+              "viewMatrix * vec4(toTerrain(modelMatrix[3].xyz),1.)",
+            );
+      };
+    });
+}
+function crossing(s, pad = 0) {
+  return g.branches.find((f) => s >= f.a - pad && s <= f.b + pad);
+}
+const voidAt = (s) => g.branches.some((f) => s >= f.m + 1 && s < f.land - 1);
+// The shortcut crosses the chord of the bend. Its height is parabolic between
+// the two actual endpoint elevations, independent of the ravine floor below.
+function jumpPoint(l, x, base = 0) {
+  const u = l.u,
+    from = along(l.from, l.origin, track(l.from) + base),
+    to = along(l.to, x, track(l.to) + base);
+  const p = from.clone().lerp(to, u);
+  p.y =
+    mix(from.y + (l.cut ? 0.88 : 1.02), to.y, u) + 4 * l.height * u * (1 - u);
+  return p;
+}
+function launchLift(s, x) {
+  for (const f of g.branches) {
+    const lane = cl((x * f.side - 0.28) / 0.57);
+    if (s > f.a - 5 && s < f.a + 3)
+      return lane * ease((s - f.a + 5) / 5) * (1 - ease((s - f.a) / 3)) * 0.88;
+    if (s > f.m - 5 && s <= f.m) return ease((s - f.m + 5) / 5) * 1.02;
+  }
+  return 0;
+}
+
+;
 const exp = Math.exp;
 const clamp = cl,
   ease = (x) => cl(x) ** 2 * (3 - 2 * cl(x));
@@ -958,12 +1359,7 @@ let now = 0,
   mode = "run",
   air = 0,
   stroke = 0;
-const center = (s) =>
-  boat
-    ? 2.65 * sin((tau * s) / 60) + 1.4 * sin((tau * s) / 40)
-    : surf
-      ? 1.32 * sin(s * 0.14)
-      : 0;
+const center = () => 0;
 const lip = g.lip,
   finishStart = lip - 73,
   drop = id === 10 ? 9.6 : 0,
@@ -975,23 +1371,26 @@ const crest = (x, s, t) =>
 const waterMat = new T.ShaderMaterial({
   side: T.DoubleSide,
   uniforms: {
+    roadPath: { value: trailTexture },
     time: { value: 0 },
     boat: { value: V() },
     inverseHull: { value: new T.Matrix4() },
   },
-  vertexShader: `uniform vec3 boat;uniform float time;varying vec3 p;
+  vertexShader:
+    trailShader +
+    `varying vec3 wp;uniform vec3 boat;uniform float time;varying vec3 p;
 void main(){
  p=position;p.z-=floor(-boat.z*4.)*.25;
  float s=-p.z,x=p.x,t=time;
  p.y-=${drop.toFixed(1)}*smoothstep(${lip}.,${lip + 3}.,s);
  p.y+=.079*sin(x*2.+s*1.6+t*3.)+.043*sin(3.*x-s*2.+t*4.)+.19*smoothstep(26.,48.,s)*sin(s*1.18+t*1.44+x*.56);
- gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-  fragmentShader: `uniform float time;uniform vec3 boat;uniform mat4 inverseHull;varying vec3 p;
+ wp=toTerrain(p);gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,
+  fragmentShader: `varying vec3 wp;uniform float time;uniform vec3 boat;uniform mat4 inverseHull;varying vec3 p;
 void main(){
- vec3 local=(inverseHull*vec4(p,1.)).xyz;
+ vec3 local=(inverseHull*vec4(wp,1.)).xyz;
  float u=abs(local.z)/2.21;
  if(u<.91 && local.y>-.085+.33*pow(u,6.) && abs(local.x)<.008+.493*pow(1.-u*u,.72))discard;
- vec3 e=normalize(cameraPosition-p);
+ vec3 e=normalize(cameraPosition-wp);
  float t=time,s=-p.z,x=p.x;
  float d1=.079*cos(x*2.+s*1.6+t*3.),d2=.043*cos(3.*x-s*2.+t*4.),d3=.19*smoothstep(26.,48.,s)*cos(s*1.18+t*1.44+x*.56);
  vec2 grad=vec2(2.*d1+3.*d2+.56*d3,1.6*d1-2.*d2+1.18*d3);
@@ -1000,7 +1399,7 @@ void main(){
  vec3 n=normalize(vec3(-grad.x+.095*chop,1.,grad.y+.14*chop));
  float a=x*4.+sin(s*3.+t)+t,b=s*5.+sin(x*4.)-t*3.;
  float f=.52*jitter+sin(a+b)+sin(b-a*.6)+sin(x*11.+s*3.+t*2.);
- float depth=smoothstep(1.,9.,abs(x-2.65*sin(s*.10472)-1.4*sin(s*.15708))+.5*f);
+ float depth=smoothstep(1.,9.,abs(x)+.5*f);
  vec3 c=mix(vec3(.002,.19,.31),vec3(.018,.63,.45),depth);
  float glint=dot(reflect(-e,n),normalize(vec3(.31,.35,-.91)));
  c+=vec3(.05,.24,.25)*pow(1.-abs(dot(n,e)),3.)+vec3(.38,.60,.34)*pow(1.-abs(sin(f*.8+chop*.1)),9.)*.18;
@@ -1013,7 +1412,7 @@ void main(){
  float foam=clamp(wake*(.55+chop*.47)+falls*(.7+.24*sin(x*19.+sin(s*5.-t*9.)))+smoothstep(.205,.31,p.y+9.6*smoothstep(73.,76.,s)+.024*f+.056*chop),0.,1.);
  c=mix(c,vec3(.72,1.,1.),foam);
  c+=vec3(2.,1.4,.59)*pow(max(0.,glint),78.);
- gl_FragColor=vec4(mix(c,vec3(.48,.79,.78),smoothstep(16.,65.,distance(p,cameraPosition))),1.);
+ gl_FragColor=vec4(mix(c,vec3(.48,.79,.78),smoothstep(16.,65.,distance(wp,cameraPosition))),1.);
  #include <colorspace_fragment>
 }`,
 });
@@ -1063,8 +1462,17 @@ const river = new T.PlaneGeometry(46, 160, 124, 640);
 river.rotateX(-PI / 2);
 
 const rv = river.attributes.position;
-for (let i = 0; i < rv.count; i++) rv.setY(i, waterline);
-if (swim || surf || boat || home || dock || id === 18) {
+// Stretch the outermost strips into the haze, keeping the near field dense.
+const canyonFloor = (foot && !dock && id !== 18) || bike;
+for (let i = 0; i < rv.count; i++) {
+  const x = rv.getX(i),
+    z = rv.getZ(i);
+  if (!home && abs(x) > 19)
+    rv.setX(i, x + Math.sign(x) * pow(abs(x) - 19, 2) * 9);
+  if (!home && abs(z) > 72) rv.setZ(i, z + Math.sign(z) * (abs(z) - 72) * 8);
+  rv.setY(i, canyonFloor ? -16 : waterline);
+}
+{
   const water = new T.Mesh(river, waterMat);
   water.frustumCulled = false;
   scene.add(water);
@@ -1081,6 +1489,7 @@ function tower(x, y, z, h) {
   plant(V(x, y + h * 0.85, z), 1.27, true);
 }
 function span(s, w, h) {
+  if (crossing(s, 7)) return;
   let x = center(s),
     y = bed(s);
   for (let side of [-1, 1]) tower(x + side * w, y - 0.5, -s, h);
@@ -1306,6 +1715,7 @@ function wreath(s, y, hue, x = 0) {
   fx.push((t) => (o.rotation.y = 1.8 * t + s));
 }
 function flags(s, y, w) {
+  if (crossing(s, 6)) return;
   const anchor = (i) => V((i * w) / 12, y + 0.91 * (i / 12) ** 2, -s);
   for (let i = -12; i < 12; i++) {
     let a = anchor(i),
@@ -1461,14 +1871,25 @@ function banks(draw) {
         continue;
       const copy = piece.clone();
       copy.position.z -= off;
-      if (id === 6) copy.position.y += off * 0.024;
-      scene.add(copy);
+
+      if (
+        !crossing(
+          off - piece.position.z - piece.geometry.boundingSphere.center.z,
+          6,
+        )
+      )
+        scene.add(copy);
     }
+  }
+  for (const piece of pieces) {
+    if (crossing(-piece.position.z - piece.geometry.boundingSphere.center.z, 6))
+      scene.remove(piece);
   }
 }
 {
   if (foot || bike) {
     for (let s = -14; s < lengthM + 17; s++) {
+      if (voidAt(s)) continue;
       let y = track(s);
       if (street && id === 1) {
         if (
@@ -1530,6 +1951,19 @@ function banks(draw) {
         box(0, y - 3, -s, 16, 2.94, 1.02, 0x8a6743);
         for (let j = -6; j <= 6; j++)
           box(j * 1.12, y - 0.125, -s, 1.106, 0.125, 0.992, pick(stones));
+      }
+      if (!dock && id !== 18) {
+        // Solid retaining walls beneath the road are visible from the other bank.
+        const width = bike ? 10.72 : id === 1 ? 5.98 : 15.95;
+        box(
+          0,
+          -24,
+          -s,
+          width,
+          bike ? 23.91 : id === 1 ? 14.96 : 20.99,
+          1.02,
+          pick(stones),
+        );
       }
       if (s % 6 === 0) batch();
     }
@@ -1679,7 +2113,10 @@ function banks(draw) {
     box(0, -7, -lengthM - 12, 10, 15, 5, 0xf9cc7b);
   }
   if (swim) {
-    box(0, -3.24, -lengthM / 2, 40, 0.94, lengthM + 60, 0x378994);
+    for (let z = -20; z < lengthM + 20; z += 2) {
+      box(0, -3.24, -z, 40, 0.94, 2.04, 0x378994);
+      if (z % 50 === 0) batch();
+    }
     for (let s = -3; s < lengthM + 12; s += 5)
       ray(
         V(-1, 4.44, -s),
@@ -1697,6 +2134,7 @@ function banks(draw) {
   if (id === 12)
     for (const [j, q] of g.tasks.entries()) {
       const s = q.s + 4;
+      if (q.branch) continue;
       const grille = new T.Group();
       scene.add(grille);
       for (let j = -10; j <= 10; j++) {
@@ -1708,7 +2146,10 @@ function banks(draw) {
         grille.add(o);
       }
       grille.position.z = -s;
-      fx.push((t, z) => (grille.position.y = 2.5 + 5 * Number(g.i > j)));
+      fx.push((t, z) => {
+        grille.visible = abs(s - z) < 50;
+        grille.position.y = 2.5 + 5 * Number(g.i > j);
+      });
     }
   if (has(3, 5, 6, 8, 11, 13, 15, 16, 18))
     for (let j = 0; j < 3; j++) {
@@ -1761,6 +2202,7 @@ if (street) {
       for (let s = -12; s < 108; s += 6) {
         house(16 * d, rand(1, 7), s);
         palm(V(d * rand(8, 12), 2, -s), rand(5, 9));
+        batch();
       }
   });
   for (let s of [-11, lengthM + 14])
@@ -1811,6 +2253,7 @@ if (id === 6) {
 }
 if (surf) {
   for (let s = -20; s < lengthM + 8; s += 4) {
+    if (crossing(s, 6)) continue;
     if (s % 20 === 0) batch();
     const x = id === 7 ? -13 : -11;
     if (id === 8) {
@@ -1823,6 +2266,7 @@ if (surf) {
   }
   if (id === 8) {
     for (let s of [lengthM * 0.62, lengthM * 0.69, lengthM * 0.76]) {
+      if (crossing(s, 6)) continue;
       for (let d of [-1, 1]) tower(d * 8, -0.4, -s, 8);
       for (let i = 0; i < 19; i++) {
         const a = (PI * i) / 18;
@@ -1871,6 +2315,7 @@ if (surf) {
 }
 if (id === 9)
   for (let s = 9; s < lengthM; s += 36) {
+    if (crossing(s, 5)) continue;
     sail(7.5, s, 10);
     flags(s, 5, 8);
     for (let d of [-1, 1])
@@ -1901,6 +2346,7 @@ function palapa(x, s) {
 }
 if (has(11, 14)) {
   for (let s = 0; s < lengthM; s += 14) {
+    if (crossing(s, 6)) continue;
     palapa((s % 28 ? 1 : -1) * 11, s);
     if (s % 42 === 0) batch();
   }
@@ -1914,6 +2360,7 @@ if (has(11, 14)) {
 }
 if (id === 12) {
   for (let s = -10; s < lengthM + 12; s += 6) {
+    if (crossing(s, 7)) continue;
     box(0, 6.83, -s, 13, 0.44, 5.98, 0x713421);
     box(0, 6.51, -s, 13, 0.34, 0.44, 0x4c3127);
     rod(V(0, 6.55, -s), V(0, 4.49, -s), 0.031, 0.03, 0x5d331c);
@@ -1931,12 +2378,14 @@ if (id === 12) {
 }
 if (id === 16)
   for (let s = 14; s < lengthM; s += 43) {
+    if (crossing(s, 7)) continue;
     let a = V((s % 2 ? 1 : -1) * 11, 0, -s);
     mass(a, 5, 4, 6, 0x2a233e);
     glow(a.clone().add(V(0, 4, 0)), 7, 0x6949fb);
   }
 if (id === 17)
   for (let s = -6; s < lengthM + 9; s += 5) {
+    if (crossing(s, 7)) continue;
     for (let d of [-1, 1]) {
       if (d === 1 && s % 20 === 14) batch();
       let a = V(d * 8, 6, -s),
@@ -1953,6 +2402,7 @@ if (id === 17)
   }
 if (id === 18) {
   for (let s = 3; s < lengthM; s += 8) {
+    if (crossing(s, 5)) continue;
     for (let d of [-1, 1]) {
       const x = 5.8 * d,
         h = track(s);
@@ -1992,6 +2442,220 @@ if (home) {
 }
 
 ;
+// Gold on the inside marks the long jump, turquoise marks the banked route.
+if (!home) {
+  const gold = 0xffac20,
+    ice = 0x42ffef;
+  for (const f of g.branches) {
+    const { a, b, m, land, side } = f;
+    const lane = side * (bike ? 1.84 : 1.28);
+    for (const [z, x, w, col] of [
+      [a, lane, bike ? 2.16 : 1.72, gold],
+      [m, 0, dock ? 4.1 : 5.8, ice],
+    ]) {
+      const surface = (k, t) =>
+        V(
+          x + k,
+          track(z - 5 + t * 5) +
+            (swim ? -1.24 : 0.09) +
+            (x ? 0.88 : 1.02) * ease(t),
+          -z + 5 - t * 5,
+        );
+      for (let j = 0; j < 12; j++) {
+        const u = j / 12,
+          v = (j + 1) / 12;
+        if (!swim)
+          quad(
+            surface(-w * 0.5, u),
+            surface(w * 0.5, u),
+            surface(w * 0.5, v),
+            surface(-w * 0.5, v),
+            j % 2 ? 0x173b4a : 0x205261,
+          );
+        for (let d of [-1, 1]) {
+          const p = surface(d * w * 0.5, u),
+            q = surface(d * w * 0.5, v);
+          rod(p, q, 0.072, 0.072, col, 5);
+          if (j % 4 === 0) {
+            let t = surface(0, v + 0.085).add(V(0, 0.055, 0));
+            rod(
+              surface(d * w * 0.42, u).add(V(0, 0.055, 0)),
+              t,
+              0.088,
+              0.088,
+              col,
+              5,
+            );
+          }
+        }
+      }
+      for (const d of [-1, 1]) {
+        const top = surface(d * w * 0.5, 1);
+        rod(top.clone().add(V(0, -1.7, 0)), top, 0.12, 0.08, 0x552f26);
+        const mast = top.clone().add(V(0, 1.52, 0));
+        rod(top, mast, 0.04, 0.027, 0xffdbac, 5);
+        tri(
+          mast,
+          mast.clone().add(V(0.52 * d, -0.18, 0.15)),
+          mast.clone().add(V(0, -0.52, 0)),
+          col,
+          2.4,
+        );
+        glow(mast, 1.45, col);
+      }
+    }
+    for (let z = a + 1; z < b - 1; z += 2.6) {
+      if (voidAt(z)) continue;
+      const outside = -Math.sign(routeMap.curve(z) || 1);
+      for (const d of [-1, 1]) {
+        const w = dock ? 2.28 : bike ? 3.7 : 3.26;
+        const p = V(d * w, track(z) + (swim ? -0.3 : 0.33), -z);
+        rod(p.clone().add(V(0, -1.3, 0)), p, 0.095, 0.082, 0x273b4d, 5);
+        mass(p, 0.14, 0.12, 0.14, ice);
+        if (d === outside) {
+          const q = p.clone().add(V(0, 0.48, 0));
+          for (let h of [-0.29, 0.29])
+            rod(
+              q.clone().add(V(d * 0.21, h, 0)),
+              q.clone().add(V(-d * 0.17, 0, 0)),
+              0.067,
+              0.067,
+              0xffd45e,
+              4,
+            );
+        }
+      }
+    }
+    // Stepped skyline on the OUTSIDE of the col. The inside stays clear for flight.
+    for (let z = a; z <= b; z += 4) {
+      const d = -side,
+        h = rand(2, 7);
+      const p = V(d * rand(10, 13), track(z), -z);
+      mass(
+        p.clone().add(V(d * 3, -6, 0)),
+        7,
+        h + 6,
+        5,
+        night ? 0x253550 : swim ? 0x156775 : 0x685441,
+      );
+      if (street || id === 12) house(d * 10, rand(1, 6), z);
+      else {
+        mass(p, 3.8, h, 3.7, pick(jungle));
+        if (swim)
+          coral(p.clone().add(V(-d * 3, 0.2, 0)), 1.54, pick(colorsMex));
+        else palm(p.clone().add(V(0, h * 0.64, 0)), rand(4, 8));
+      }
+      if (foot || bike) {
+        for (const side of [-1, 1]) {
+          let q = V(side * rand(6, 14), -15, -z);
+          mass(q, rand(3, 5), rand(3, 8), 4, pick(jungle));
+          plant(q.clone().add(V(0, 5, 0)), 3, true);
+        }
+      }
+    }
+    for (let d of [-1, 1]) {
+      const p = V(d * 3.1, track(b), -b);
+      rod(
+        p.clone().add(V(0, -4, 0)),
+        p.clone().add(V(0, 2.7, 0)),
+        0.15,
+        0.095,
+        0x703b2c,
+      );
+      glow(p.clone().add(V(0, 2.7, 0)), 2.8, gold);
+    }
+    batch();
+  }
+}
+// A ribbon of light through each actual flight path, already in world space.
+function skyGates() {
+  for (const f of g.branches)
+    for (const cut of [true, false]) {
+      const from = cut ? f.a : f.m,
+        to = cut ? f.b : f.land;
+      const l = {
+        from,
+        to,
+        origin: cut ? f.side * 1.35 : 0,
+        cut,
+        height:
+          (cut ? 8.6 : 4.7) + f.number * 0.74 + (swim ? 2.45 : bike ? 1.15 : 0),
+      };
+      const group = new T.Group();
+      const hue = cut ? 0xffbe28 : 0x42ffef;
+      for (let j = 1; j <= 13; j++) {
+        l.u = j / 14;
+        const p = jumpPoint(l, l.origin);
+        p.y += 0.86;
+        const hoop = j === 7 || (cut && (j === 3 || j === 11));
+        const geo = hoop
+          ? new T.TorusGeometry(2.28, 0.062, 6, 56)
+          : new T.OctahedronGeometry(0.117);
+        const ring = new T.Mesh(geo, new T.MeshBasicMaterial({ color: hue }));
+        ring.position.copy(p);
+        ring.rotation.y = -Math.atan2(
+          along(to).x - along(from).x,
+          along(from).z - along(to).z,
+        );
+        group.add(ring);
+      }
+      scene.add(group);
+      fx.push((t, s) => {
+        group.visible =
+          s > from - 44 && s < to + 1 && (!g.leap || g.leap.cut === cut);
+      });
+    }
+}
+
+;
+// The crossing reveals both sides of the route from above. Continue the
+// landscape below the road and beyond the first row of palms.
+if (!home) {
+  const haze = sky.material;
+  haze.uniforms.horizonTint = { value: C(tint) };
+  haze.fragmentShader =
+    "uniform vec3 horizonTint;\n" +
+    haze.fragmentShader.replace(
+      "gl_FragColor=vec4(c,1.);",
+      "c=mix(horizonTint,c,smoothstep(-.07,.16,v.y));gl_FragColor=vec4(c,1.);",
+    );
+  for (let z = -24; z < lengthM + 50; z += 6) {
+    const f = crossing(z, 8);
+    for (const d of [-1, 1]) {
+      const y = bed(z);
+      const sea = boat || surf || dock || id === 18;
+      if (!f && canyonFloor) {
+        // The roofs and jungle walls continue down into the valley.
+        box(d * 12, -21, -z, 15, 19.1, 6.15, street ? 0xc36a43 : 0x335748);
+        mass(V(d * 14, -8, -z), 11, 9, 7, pick(jungle));
+      }
+      if (f && canyonFloor && d === -f.side) {
+        mass(V(d * 13, -9, -z), 9, 12, 8, pick(jungle));
+      }
+      if (z % 12 === 0) {
+        const x = d * (39 + rand(0, 12));
+        const shore = sea ? rand(-1, 5) : rand(3, 14);
+        const shade = night ? 0x132341 : pick(jungle);
+        mass(V(x, y - 10, -z), rand(11, 17), 10 + shore, 12, shade);
+        mass(V(x + d * 5, y - 9, -z), 18, rand(12, 26), 13, shade);
+        if (shore > 0 && z % 24 === 0)
+          palm(V(x, y + shore - 0.8, -z), rand(4, 8));
+        if (street && z % 24 === 0) house(x, y + shore + 4, z);
+        if ((forest || has(7, 8, 10)) && z % 108 === 0 && d === -1)
+          pyramid(x, y + shore - 2, z, 24);
+      }
+      if (f && d === f.side && canyonFloor) {
+        const a = V(d * rand(5, 11), -14, -z);
+        mass(a, 5, rand(2, 5), 6, pick(jungle));
+        if (z % 12 === 0) palm(a.clone().add(V(0, 2, 0)), rand(4, 9));
+      }
+    }
+    if (z % 48 === 0) batch();
+  }
+  if (vertices.length) batch();
+}
+
+;
 // Landmarks and direction marks in world space keep scale legible when the camera orbits.
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (!home) {
@@ -2009,18 +2673,20 @@ if (!home) {
         for (let k = 1; k <= 4; k++)
           span(start + leg * (0.45 + k * 0.106), 6, 9 - (k % 3));
     }
-    if (forest && j !== 4) {
+    if (forest && j !== 4 && !crossing(start + leg * 0.64, 18)) {
       const z = start + leg * 0.64;
       pyramid((j % 2 ? 1 : -1) * 19, track(z) - 0.4, z, 23 + j * 2);
     }
-    if (surf && j < 4) pyramid(-17, 2, start + leg * 0.53, 23);
-    if (street && j > 0) {
+    if (surf && j < 4 && !crossing(start + leg * 0.53, 16))
+      pyramid(-17, 2, start + leg * 0.53, 23);
+    if (street && j > 0 && !crossing(start, 6)) {
       for (let d of [-1, 1]) tower(d * 5.2, 0, -start, 8 + 2 * j);
       flags(start, 5.6, 6);
     }
     if (vertices.length) batch();
     // Increasingly close trackside flashes approaching each sprint.
     for (let z = start + 3; z < end; z += z > end - 0.2 * leg ? 3.5 : 8.5) {
+      if (crossing(z, 4)) continue;
       for (let d of [-1, 1]) {
         const x =
           center(z) + d * (bike ? 4.13 : dock || id === 18 ? 2.36 : 3.64);
@@ -2073,16 +2739,29 @@ if (!home) {
     if (o === sky || !o.frustumCulled || !o.geometry) continue;
     if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
     const b = o.geometry.boundingSphere;
+    const radius = Math.max(o.scale.x, o.scale.y, 1) * b.radius,
+      z = o.position.z + b.center.z;
+    const c = along(-z, o.position.x + b.center.x, o.position.y + b.center.y);
+    // Keep a conservative bounding volume in world space for each bent tile.
     scenery.push([
       o,
-      o.position.z + b.center.z,
-      Math.max(o.scale.x, o.scale.y, 1) * b.radius + (swim ? 48 : 85),
+      z,
+      radius + (swim ? 48 : 85),
+      new T.Sphere(c, radius * 2.35 + 3),
     ]);
   }
+  const visibleSet = new T.Frustum(),
+    vp = new T.Matrix4();
   fx.push((t, s) => {
-    for (const [o, z, r] of scenery) o.visible = abs(z + s) < r;
+    visibleSet.setFromProjectionMatrix(
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
+    for (const [o, z, r, bound] of scenery)
+      o.visible = abs(z + s) < r && visibleSet.intersectsSphere(bound);
   });
 }
+followTrail(scene.children);
+skyGates();
 // One draw call for tapered peripheral streaks. No postprocessing pass on mobile.
 if (!home && !reducedMotion) {
   const ribbons = new T.BufferGeometry(),
@@ -2169,6 +2848,7 @@ const wakeDust =
         const dust = new T.Points(geo, mat);
         dust.frustumCulled = false;
         scene.add(dust);
+        followTrail([dust]);
         let prev = 0,
           lastS = 0;
         return (t, x, s, y) => {
@@ -2202,7 +2882,7 @@ const wakeDust =
               base[j + 1] + (swim ? 1.12 * u : 3 * u * (1 - u)) * (a + 0.19);
             positions[j + 2] = base[j + 2] + u * (1 + c);
           }
-          mat.opacity = 0.62 * g.rush;
+          mat.opacity = g.leap ? 0 : 0.62 * g.rush;
           geo.attributes.position.needsUpdate = true;
         };
       })();
@@ -6192,6 +6872,13 @@ function spray(t, s, blades, impact) {
         0.105 * back;
       if (air > 0) y -= 14 * air;
     }
+    if (i >= 220) {
+      const theta = hull.rotation.y,
+        dx = x - hull.position.x,
+        dz = z - hull.position.z;
+      x = hull.position.x + dx * cos(theta) + dz * sin(theta);
+      z = hull.position.z + dz * cos(theta) - dx * sin(theta);
+    }
     drops.set([x, y, z], i * 3);
   }
   sprayGeo.attributes.position.needsUpdate = true;
@@ -6382,18 +7069,23 @@ function athlete(boy, face) {
     const f = (bike || swim ? g.strokes : t) * tau * 1.14 + (boy ? 0 : 1.9);
     body.position.copy(origin);
     body.rotation.order = "YXZ";
+    const pitch = Math.atan(routeMap.grade(s));
     body.rotation.set(
-      bike
-        ? 0.5 * (track(s + 1) - track(s - 1)) * (1 - jump) +
+      g.leap
+        ? 0.56 * sin(tau * g.leap.u)
+        : bike
+          ? pitch * (1 - jump) +
             0.29 * jump * cos(PI * (1 - g.flight / (g.duration || 1)))
-        : swim
-          ? 0.089 * sin(f)
-          : 0,
+          : swim
+            ? pitch + 0.089 * sin(f)
+            : surf
+              ? pitch
+              : 0,
       yaw,
       surf
-        ? 0.14 * sin(t * 3) + 0.33 * jump + 0.22 * g.steer
+        ? -0.22 * g.turn + 0.14 * sin(t * 3) + 0.33 * jump + 0.22 * g.steer
         : bike
-          ? g.steer * 0.25 + 0.084 * sin(t * 2)
+          ? -g.turn * 0.32 - g.steer * 0.25 + 0.084 * sin(t * 2)
           : 0,
     );
     torso.position.set(
@@ -6432,6 +7124,7 @@ function athlete(boy, face) {
 }
 const athletes =
   foot || boat ? [] : [athlete(true, faceCamille), athlete(false, faceClara)];
+const wildlifeStart = scene.children.length;
 if (swim) {
   const manta = new T.Group();
   scene.add(manta);
@@ -6511,7 +7204,7 @@ if (id !== 10) {
     dust.material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\ntransformed.z=mod(position.z-cameraPosition.z+54.,108.)-54.+cameraPosition.z;",
+        "#include <begin_vertex>\ntransformed.z=mod(position.z+modelMatrix[3].z+54.,108.)-54.-modelMatrix[3].z;",
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <fog_fragment>",
@@ -6520,11 +7213,14 @@ if (id !== 10) {
     };
   }
   scene.add(dust);
-  fx.push((t) => {
+  fx.push((t, s) => {
+    dust.position.z = -s;
     dust.position.y = 0.23 * sin(t);
     dust.position.x = sin(t * 0.7);
   });
 }
+
+followTrail(scene.children.slice(wildlifeStart));
 
 ;
 // Distance and lateral coordinates are shared with collision tests, including the waterfall.
@@ -6553,8 +7249,10 @@ function beam(a, b, w, c) {
   const m = link(scene, c, w);
   m(a, b);
 }
+const markerStart = scene.children.length;
 const roots = [];
 const goals = g.tasks.map((q, i) => {
+  if (q.branch) return () => {};
   const first = scene.children.length;
   const { kind: k, s, x, data } = q;
   const c =
@@ -6782,6 +7480,7 @@ if (id === 10 || id === 14) {
   for (let x of [-0.32, 0.32])
     plank(rival, 0xd47737, x, 0.8, 0.58, 0.56, 0.59, 0.63);
 }
+followTrail(scene.children.slice(markerStart).filter((o) => o !== sonarRing));
 function updateCourse(t, s, point) {
   for (const fn of goals) fn(t);
   if (finishHoop) finishHoop.visible = lengthM - s < 75;
@@ -6828,7 +7527,18 @@ function frame(t, w, h) {
   const theta =
     offset +
     (home ? tau * (u + 0.062 * sin(tau * u) + 0.033 * sin(tau * 2 * u)) : 0);
-  const yaw = -Math.atan((center(s + 1) - center(s - 1)) / 2) - g.steer * 0.23;
+  const flight = g.leap,
+    arc = flight ? 4 * flight.u * (1 - flight.u) : 0;
+  const heading = flight
+    ? mix(
+        routeMap.at(flight.from, 3),
+        routeMap.at(flight.to, 3),
+        ease(flight.u),
+      )
+    : routeMap.at(s, 3);
+  const yaw = -heading - g.steer * 0.23 * (1 - arc);
+  const slope = Math.atan(routeMap.grade(s));
+  const take = flight ? 0 : launchLift(s, g.x);
   const jump = g.jump;
   const fall = id === 10 ? cl((s - lip) / 12) : 0;
   const dropY = -drop * fall * fall + 3.45 * fall * (1 - fall);
@@ -6862,24 +7572,39 @@ function frame(t, w, h) {
             ? 0.28
             : climb) +
     jump * (surf ? 1.86 : 1.04);
-  const point = V(x, y, -s);
+  const point = flight
+    ? jumpPoint(flight, x, swim ? g.depth : surf ? 0.15 : 0)
+    : along(s, x, y + take);
+  const flying = (px, z) =>
+    point.clone().add(V(px - x, 0, s - z).applyAxisAngle(V(0, 1, 0), -heading));
+  const angle = theta - heading;
+
+  const landing = reducedMotion ? 0 : g.impact * sin(g.impact * 9.52);
   speed = g.velocity;
   boost = Number(g.rush > 0.79);
   const rush = reducedMotion ? 0 : g.rush;
   stroke = g.strokes;
-  air = depth || jump;
+  air = arc || depth || jump;
 
   hull.position.copy(point);
   hull.rotation.order = "YXZ";
   hull.rotation.set(
-    0.061 * sin(t * 4) + 0.24 * jump - depth * 0.68,
+    0.061 * sin(t * 4) +
+      0.24 * jump -
+      depth * 0.68 +
+      (flight ? 0.56 * sin(tau * flight.u) : slope),
     yaw,
-    0.068 * sin(t * 6) - g.steer * 0.09,
+    0.068 * sin(t * 6) - g.steer * 0.09 - 0.19 * g.turn * (1 - arc),
   );
   hull.updateMatrixWorld();
   const dist =
     zoom *
-    (home ? 3.4 - 1.11 * u : (boat ? 5.15 : 4.29) + 0.52 * rush + 0.3 * jump);
+    (home
+      ? 3.4 - 1.11 * u
+      : (boat ? 5.15 : 4.29) +
+        0.52 * rush +
+        0.3 * jump +
+        arc * (flight?.cut ? 3.4 : 2.1));
   const aim = point
     .clone()
     .add(V(0, home ? 0.69 : swim ? 0.2 : boat ? 0.68 : 0.92, 0));
@@ -6894,16 +7619,25 @@ function frame(t, w, h) {
       ? 0.24 * (0.78 + 0.64 * cos(theta * 2) + 0.41 * sin(t * 1.59))
       : swim
         ? 1.22
-        : 2.15 - 0.61 * rush + 3.2 * depth);
-  camera.position.copy(aim).add(polar(dist, theta, height));
-  camera.position.y = max(
-    camera.position.y,
-    track(-camera.position.z) + (id === 10 ? -12 : swim ? -1.35 : 0.6),
-  );
-  if (surf) {
-    const cx = camera.position.x,
-      cz = -camera.position.z;
-    camera.position.y = max(camera.position.y, wave(cx, cz, t) + 1.2);
+        : 2.15 - 0.61 * rush + 3.2 * depth) +
+    arc * 2.35 -
+    0.48 * landing;
+  camera.position.copy(aim).add(polar(dist, angle, height));
+  const rear = s - dist * cos(theta);
+  const floor = routeMap.at(rear, 1) + track(rear) + bed(rear);
+  if (!home) {
+    camera.position.y -= cos(theta) * dist * slope * 0.72 * (1 - arc);
+    camera.position.y = max(
+      camera.position.y,
+      floor +
+        (swim
+          ? -1.35
+          : surf
+            ? wave(x + dist * sin(theta), rear, t) + 0.8
+            : 0.86),
+    );
+    if (swim && !flight)
+      camera.position.y = min(camera.position.y, floor + 4.23);
   }
   // A wide, low chase view needs the surface right up to the lens.
   camera.near = home
@@ -6913,33 +7647,44 @@ function frame(t, w, h) {
   const portrait = cl((h / w - 1) * 1.5);
   camera.fov = home
     ? 42 * max(1, min(1.7, h / w))
-    : 51 + portrait * 25 + (21 - 11 * portrait) * rush + 4 * jump + 8 * depth;
+    : 51 +
+      portrait * 25 +
+      (21 - 11 * portrait) * rush +
+      4 * jump +
+      8 * depth +
+      (reducedMotion ? 0 : 5 * arc);
   camera.updateProjectionMatrix();
   if (!home) {
-    aim.z -= (1.4 + 1.6 * rush) * max(0, cos(theta));
-    aim.y += 0.23 - depth;
+    const lead = (1.4 + 1.6 * rush) * max(0, cos(theta));
+    const forward =
+      heading + (routeMap.at(s + 4, 3) - heading) * 0.48 * (1 - arc);
+    aim.add(
+      V(
+        sin(forward) * lead,
+        0.23 - depth + lead * slope * 0.75 * (1 - arc) - arc * 1.35,
+        -cos(forward) * lead,
+      ),
+    );
     if (id === 18) aim.y += 1.02 * ease((s - lengthM + 6) / 6);
-    if (swim) camera.position.y = min(camera.position.y, 4.14);
-    if (id === 10)
-      camera.position.y = max(
-        camera.position.y,
-        bed(-camera.position.z) + 0.68,
-      );
   }
   camera.lookAt(aim);
   camera.rotateZ(
     0.037 * sin(theta * 2) -
-      rush * g.steer * (g.drifting ? 0.092 : 0.046) * cos(theta),
+      rush *
+        (g.steer * (g.drifting ? 0.092 : 0.046) + g.turn * 0.077 * (1 - arc)) *
+        cos(theta),
   );
   camera.updateMatrixWorld();
+  beads.visible = (boat || surf) && arc < 0.12;
   if (boat)
     spray(
       t,
       s,
       paddlers.map((fn) => fn(t)),
-      id === 10 ? exp(-abs(s - lip - 12)) : 0,
+      (id === 10 ? exp(-abs(s - lip - 12)) : 0) + g.impact,
     );
-  if (surf) spray(t, s, [V(x - 1, y, -s), V(x + 1, y, -s)], 0.13);
+  if (surf)
+    spray(t, s, [along(s, x - 1, y), along(s, x + 1, y)], 0.13 + g.impact);
   if (wakeDust) wakeDust(t, x, s, y);
   for (let i = 0; i < 2; i++) {
     let d = i === 0 ? 1 : -1;
@@ -6963,15 +7708,18 @@ function frame(t, w, h) {
       runner.draw(
         (waiting ? g.held.motion : g.motion) / (i === 0 ? 3.28 : 2.99),
         {
-          pos: V(px, track(z) + jump * 1.04 + climb, -z),
-          heading: PI - g.steer * 0.24,
-          grasp:
-            g.action === "zip" && g.flight
+          pos: flight
+            ? flying(px, z)
+            : along(z, px, track(z) + jump * 1.04 + climb + launchLift(z, px)),
+          heading: PI - heading - g.steer * 0.24,
+          grasp: flight
+            ? arc * 0.75
+            : g.action === "zip" && g.flight
               ? min(1, jump * 2)
               : climbing && g.step
                 ? 0.79
                 : 0,
-          above: jump * 1.04 + climb,
+          above: flight ? 100 : jump * 1.04 + climb,
         },
         min(0.06, dt),
         null,
@@ -6980,18 +7728,25 @@ function frame(t, w, h) {
     } else if (!boat) {
       const p = home
         ? V(d * 0.735, 0.28, 0)
-        : V(
-            px,
-            surf
-              ? wave(px, z, t) + 0.135 + jump * 1.86
-              : y + track(z) - track(s),
-            -z,
-          );
+        : flight
+          ? flying(px, z)
+          : along(
+              z,
+              px,
+              (surf
+                ? wave(px, z, t) + 0.135 + jump * 1.86
+                : y + track(z) - track(s)) + launchLift(z, px),
+            );
       athletes[i](
         t,
         z,
         p,
-        home ? (d * PI) / 2 : yaw + g.spin - (g.drifting ? 0.39 * g.steer : 0),
+        home
+          ? (d * PI) / 2
+          : yaw +
+              g.spin +
+              (flight && surf ? tau * ease(flight.u) : 0) -
+              (g.drifting ? 0.39 * g.steer : 0),
         jump,
       );
     }
@@ -7011,7 +7766,7 @@ function frame(t, w, h) {
               1.28 * cos(t * 1.44),
               1.91 + 0.16 * sin(3 * t),
               -1.18 - 0.64 * sin(t),
-            ),
+            ).applyAxisAngle(V(0, 1, 0), -heading),
           );
     const view = target.clone().project(camera);
     if (view.y > 0.63 && (!home || t < 10)) {
@@ -7028,7 +7783,7 @@ function frame(t, w, h) {
     );
   }
   waterMat.uniforms.time.value = t;
-  waterMat.uniforms.boat.value.copy(point);
+  waterMat.uniforms.boat.value.set(x, y + take, -s);
   waterMat.uniforms.inverseHull.value.copy(hull.matrixWorld).invert();
   if (id === 10) {
     plume.visible = s > lip - 98;
@@ -7122,13 +7877,15 @@ el("#place").textContent =
   (home ? "Fin du voyage" : pad(id) + " / 18") +
   (journey.trial ? " · Essai libre" : "");
 el("#mission").textContent = title;
-el("#story").textContent = (home ? "" : g.end + " m · 5 secteurs · ") + g.story;
+el("#story").textContent =
+  (home ? "" : g.end + " m · 3 raccourcis · ") + g.story;
 el("#tips").textContent =
   (home
     ? ""
     : matchMedia("(pointer:coarse)").matches
       ? "Pousse le joystick vers le haut pour avancer. "
       : "Flèches ou ZQSD pour avancer et tourner. Espace = A, E = B. ") +
+  (home ? "" : "Or + A pour couper, sinon A sur le tremplin turquoise. ") +
   "Glisse sur le décor pour tourner la caméra.";
 function openMap() {
   if (state === "play") pauseGame();
@@ -7156,7 +7913,7 @@ function openMap() {
         (journey.data.wins[n]
           ? "✓ " + journey.data.wins[n] + " s"
           : journey.data.wins[n] === 0
-            ? "✓ V107"
+            ? "✓ Validé"
             : journey.data.check[n]
               ? "Reprise"
               : n > access
@@ -7194,6 +7951,7 @@ function enter() {
     g.note = "Sauvegarde indisponible";
     g.until = g.time + 4;
   }
+  el("#trail").hidden = home;
   el("#stick").hidden = el("#pad").hidden = el("#status").hidden = home;
   audio();
 }
@@ -7243,7 +8001,9 @@ function end() {
         g.i +
         " / " +
         g.tasks.length +
-        " objectifs · Pointe à " +
+        " objectifs · " +
+        g.cuts +
+        "/3 raccourcis · Pointe à " +
         Math.round(g.peak * 3.6) +
         " km/h" +
         (journey.trial
@@ -7413,6 +8173,23 @@ function hints() {
     showDirection = false;
   } else
     switch (k) {
+      case "spring": {
+        const f = q.branch,
+          cut = g.s < f.a;
+        showDirection = false;
+        if (g.leap) info = g.leap.cut ? "Raccourci en vol !" : "Grand saut !";
+        else if (cut) {
+          const ready = g.x * f.side >= 0.62;
+          info =
+            (f.side < 0 ? "← " : "→ ") +
+            (g.armed && ready ? "Garde ta ligne !" : "Raccourci · A sur l’or");
+          if (ready && f.a - g.s <= g.cue * 1.25) focus = "A";
+        } else {
+          info = g.armed ? "Impulsion prête !" : "Tremplin · A au bord";
+          if (d <= g.cue * 1.25 && !g.armed) focus = "A";
+        }
+        break;
+      }
       case "gap":
       case "wall":
       case "log":
@@ -7532,9 +8309,22 @@ function hints() {
   el("#task").textContent = (showDirection ? marker : "") + info;
   el("#task").style.color = focus ? "#ffdb82" : "";
   el("#score").textContent = g.i + " / " + g.tasks.length;
-  el("#distance").textContent = Math.ceil(max(0, q ? d : g.end - g.s)) + " m";
+  el("#distance").textContent =
+    Math.ceil(
+      max(
+        0,
+        g.leap
+          ? (1 - g.leap.u) * g.leap.distance
+          : q?.branch && g.s < q.branch.a
+            ? q.branch.a - g.s
+            : q
+              ? d
+              : g.end - g.s,
+      ),
+    ) + " m";
   el("progress").value = g.s / g.end;
-  el("#a span").textContent = surf && !g.rowing ? "Figure" : g.buttonA;
+  el("#a span").textContent =
+    k === "spring" ? "Saut" : surf && !g.rowing ? "Figure" : g.buttonA;
   el("#b span").textContent = g.buttonB;
   el("#a").classList.toggle("lit", focus === "A");
   el("#b").classList.toggle("lit", focus === "B");
@@ -7598,6 +8388,7 @@ function loop(ms) {
       ) *
         Math.round(quality * 10)) /
       10;
+    if (state === "play" && !home) drawTrail();
     frame(
       elapsed,
       Math.round(innerWidth * scale),
@@ -7621,3 +8412,70 @@ window.ready
     requestAnimationFrame(loop);
   })
   .catch(fault);
+
+// Small north-up strip map drawn only on rendered frames. Track position stays
+// independent of the orbit camera. Gold chords show the optional flights.
+const trailPen = el("#trail").getContext("2d");
+function drawTrail() {
+  const pen = trailPen;
+  const here = g.leap ? jumpPoint(g.leap, g.x) : along(g.s, g.x);
+  const scale = 1.42;
+  const pos = (s) => [
+    180 + scale * (routeMap.at(s, 0) - here.x),
+    137 + scale * (routeMap.at(s, 2) - here.z),
+  ];
+  pen.clearRect(0, 0, 360, 180);
+  pen.save();
+  pen.lineCap = pen.lineJoin = "round";
+  pen.beginPath();
+  for (let s = Math.max(0, g.s - 32); s <= Math.min(g.end, g.s + 145); s += 1)
+    pen.lineTo(...pos(s));
+  pen.lineWidth = 12;
+  pen.strokeStyle = "#032b38af";
+  pen.stroke();
+  pen.lineWidth = 5;
+  pen.strokeStyle = "#73fff3";
+  pen.stroke();
+  for (const f of g.branches) {
+    if (g.s > f.b + 32 || g.s < f.a - 140) continue;
+    pen.beginPath();
+    pen.moveTo(...pos(f.a));
+    pen.lineTo(...pos(f.b));
+    pen.lineWidth = 9;
+    pen.strokeStyle = "#533616aa";
+    pen.stroke();
+    pen.lineWidth = 5;
+    pen.strokeStyle = "#ffd356";
+    pen.setLineDash([6, 7]);
+    pen.stroke();
+    pen.setLineDash([]);
+    pen.beginPath();
+    pen.arc(...pos(f.a), 6, 0, tau);
+    pen.fillStyle = "#ffcc42";
+    pen.fill();
+  }
+  pen.save();
+  pen.translate(180, 137);
+  pen.rotate(g.leap?.cut ? 0 : routeMap.at(g.s, 3));
+  pen.beginPath();
+  pen.moveTo(0, -16);
+  pen.lineTo(10, 9);
+  pen.lineTo(0, 6);
+  pen.lineTo(-10, 9);
+  pen.closePath();
+  pen.lineWidth = 5;
+  pen.strokeStyle = "#073441";
+  pen.stroke();
+  pen.fillStyle = "#fff";
+  pen.fill();
+  pen.restore();
+  const fade = pen.createLinearGradient(0, 0, 0, 180);
+  fade.addColorStop(0, "#0000");
+  fade.addColorStop(0.21, "#000");
+  fade.addColorStop(0.87, "#000");
+  fade.addColorStop(1, "#0000");
+  pen.fillStyle = fade;
+  pen.globalCompositeOperation = "destination-in";
+  pen.fillRect(0, 0, 360, 180);
+  pen.restore();
+}

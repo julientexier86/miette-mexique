@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="miette-build" content="108">
+    <meta name="miette-build" content="109">
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
@@ -457,6 +457,13 @@
           top: calc(var(--top) + 139px);
         }
       }
+      #trail{
+        position:absolute; inset:auto auto var(--bottom) 50%; transform:translateX(-50%);
+        width:clamp(115px,21vw,182px); height:auto; pointer-events:none;
+        background:radial-gradient(ellipse,#06272d9c 25%,#04243172 48%,transparent 71%);
+      }
+      @media(max-width:540px){#trail{bottom:calc(var(--bottom) + 108px);width:125px}}
+      @media(max-height:340px){#trail{width:96px;bottom:var(--bottom)}}
     </style>
   </head>
   <body>
@@ -494,6 +501,7 @@
         ><button id="pause" class="round" aria-label="Pause">Ⅱ</button>
       </header>
       <div id="toast" hidden></div>
+      <canvas id="trail" width="360" height="180" aria-hidden="true"></canvas>
       <div id="stick" role="group" aria-label="Joystick"><i id="knob"></i></div>
       <div id="pad">
         <button id="b">B<span></span></button
@@ -532,7 +540,7 @@
         ><a href="./classique.html">Version classique</a>
       </div>
     </div>
-    <script src="./journey.js?v=108"></script>
-    <script src="./renaissance.js?v=108" onerror="fault()"></script>
+    <script src="./journey.js?v=109"></script>
+    <script src="./renaissance.js?v=109" onerror="fault()"></script>
   </body>
 </html>

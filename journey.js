@@ -3,13 +3,22 @@ const journey = (() => {
   const params = new URLSearchParams(location.search);
   if (["libre", "carnet", "manual", "chapitre"].some((k) => params.has(k)))
     location.replace("./classique.html" + location.search + location.hash);
-  const name = "miette.renaissance.2";
+  const name = "miette.renaissance.3";
   const fresh = () => ({ wins: {}, check: {}, sound: true });
   let reliable = true;
   function read() {
     try {
       const data = JSON.parse(localStorage.getItem(name) || "null");
       if (data?.wins && data.check) return data;
+      const prior = JSON.parse(
+        localStorage.getItem("miette.renaissance.2") || "null",
+      );
+      if (prior?.wins && prior.check) {
+        for (const key of Object.keys(prior.wins)) prior.wins[key] = 0;
+        for (const point of Object.values(prior.check))
+          if (point) point.previous = true;
+        return prior;
+      }
       // Preserve the shorter edition and import progress, not its records.
       const legacy = JSON.parse(
         localStorage.getItem("miette.renaissance.1") || "null",
@@ -140,7 +149,7 @@ const journey = (() => {
 if ("serviceWorker" in navigator && window.isSecureContext) {
   const indicator = document.getElementById("offline");
   navigator.serviceWorker.addEventListener("message", (e) => {
-    if (e.data?.build === "108" && e.data.downloaded)
+    if (e.data?.build === "109" && e.data.downloaded)
       indicator.textContent =
         "Hors ligne · " + e.data.downloaded + " / " + e.data.total;
   });
@@ -151,7 +160,7 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
     channel.port1.onmessage = ({ data }) => {
       channel.port1.close();
       indicator.textContent =
-        data.build === "108" && data.complete
+        data.build === "109" && data.complete
           ? "Jeu disponible hors ligne"
           : "Installation hors ligne en cours";
     };
